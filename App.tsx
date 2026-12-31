@@ -150,6 +150,25 @@ function readableInk(hex: string) {
   return luminance > 0.42 ? "#282538" : "#fbf7f2";
 }
 
+function cameraAccessError(error: unknown) {
+  if (!(error instanceof Error)) return "Camera access was denied or failed.";
+
+  if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
+    return "Camera permission is blocked. Allow camera access for this site in your browser settings, then try again.";
+  }
+  if (error.name === "NotFoundError") {
+    return "No camera was found. Connect or enable a camera, then try again.";
+  }
+  if (error.name === "NotReadableError") {
+    return "The camera is busy or unavailable. Close other apps using it and try again.";
+  }
+  if (error.name === "SecurityError") {
+    return "Camera access requires HTTPS or localhost. Open this site on a secure connection.";
+  }
+
+  return `Could not access the camera: ${error.message}`;
+}
+
 function createMemberId() {
   if (typeof crypto === "undefined" || typeof crypto.getRandomValues !== "function") {
     throw new Error("Secure random photo-booth IDs require HTTPS or localhost.");
@@ -732,11 +751,7 @@ export default function App() {
       }
       setStream(nextStream);
     } catch (error) {
-      setCameraError(
-        `Could not access the camera: ${
-          error instanceof Error ? error.message : "camera permission was denied"
-        }`,
-      );
+      setCameraError(cameraAccessError(error));
     }
   }
 
