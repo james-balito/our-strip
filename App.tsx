@@ -70,7 +70,7 @@ async function createPhotostrip(photos: Photo[], background: string, accent: str
   context.fillStyle = ink;
   context.textAlign = "center";
   context.font = "600 16px 'Cascadia Code', Consolas, monospace";
-  context.fillText("FLASHROOM  ·  PHOTO STRIP", 300, 87);
+  context.fillText("OURSTRIP  ·  PHOTO STRIP", 300, 87);
   context.font = "700 32px 'Aptos Display', 'Segoe UI', sans-serif";
   context.fillText("Our little moment", 300, 132);
   context.fillStyle = muted;
@@ -195,6 +195,7 @@ export default function App() {
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState("");
   const [cameraOpening, setCameraOpening] = useState(false);
+  const [cameraPreviewReady, setCameraPreviewReady] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [showStripEditor, setShowStripEditor] = useState(false);
   const [stripPreviewUrl, setStripPreviewUrl] = useState("");
@@ -425,7 +426,7 @@ export default function App() {
       }
     };
     connection.ondatachannel = (event) => setupDataChannel(event.channel);
-    if (initiator) setupDataChannel(connection.createDataChannel("flashroom-photos"));
+    if (initiator) setupDataChannel(connection.createDataChannel("ourstrip-photos"));
     connection.onnegotiationneeded = () => {
       if (roleRef.current === "host") {
         void createPeerOffer(connection, partnerPeerId);
@@ -702,7 +703,23 @@ export default function App() {
     const video = videoRef.current;
     if (!video || !stream) return;
 
+    setCameraPreviewReady(false);
     video.srcObject = stream;
+    const markPreviewReady = () => {
+      setCameraPreviewReady(true);
+      setCameraError("");
+    };
+    video.addEventListener("loadeddata", markPreviewReady);
+    video.addEventListener("playing", markPreviewReady);
+
+    const previewTimeout = window.setTimeout(() => {
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        setCameraError(
+          "The camera opened but no video is arriving. Check camera access in your browser and device settings.",
+        );
+      }
+    }, 10000);
+
     void video.play().catch((error: unknown) => {
       setCameraError(
         `The camera opened, but the preview could not start: ${
@@ -712,6 +729,9 @@ export default function App() {
     });
 
     return () => {
+      window.clearTimeout(previewTimeout);
+      video.removeEventListener("loadeddata", markPreviewReady);
+      video.removeEventListener("playing", markPreviewReady);
       video.srcObject = null;
     };
   }, [stream]);
@@ -881,7 +901,7 @@ export default function App() {
     if (!stripPreviewUrl) return;
     const link = document.createElement("a");
     link.href = stripPreviewUrl;
-    link.download = "flashroom-photo-strip.jpg";
+    link.download = "ourstrip-photo-strip.jpg";
     link.click();
   }
 
@@ -909,13 +929,13 @@ export default function App() {
           <a
             className="brand"
             href="#"
-            aria-label="Flashroom home"
+            aria-label="OurStrip home"
             onClick={(event) => {
               event.preventDefault();
             }}
           >
             <span className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>
-            <span>flashroom</span>
+            <span>ourstrip</span>
           </a>
           <div className="topbar-meta"><span className="live-dot" /><span>A LITTLE SPACE TO PLAY</span></div>
           <span className="room-code">PHOTO BOOTH FOR TWO</span>
@@ -937,7 +957,7 @@ export default function App() {
             <div className="landing-orbit landing-orbit-one" />
             <div className="landing-orbit landing-orbit-two" />
             <div className="sample-strip">
-              <span className="sample-strip-heading">FLASHROOM</span>
+              <span className="sample-strip-heading">OURSTRIP</span>
               <span className="sample-strip-title">little moments</span>
               <div className="sample-photo sample-photo-one"><span>☼</span></div>
               <div className="sample-photo sample-photo-two"><span>✿</span></div>
@@ -950,7 +970,7 @@ export default function App() {
             <span className="landing-sticker sticker-three">04 <small>SNAPS</small></span>
           </div>
         </main>
-        <footer className="landing-footer"><span>FLASHROOM · MADE FOR THE GOOD STUFF</span><span>Pick a mood. Pose. Repeat.</span></footer>
+        <footer className="landing-footer"><span>OURSTRIP · MADE FOR THE GOOD STUFF</span><span>Pick a mood. Pose. Repeat.</span></footer>
       </div>
     );
   }
@@ -973,7 +993,7 @@ export default function App() {
             <span />
             <span />
           </span>
-          <span>flashroom</span>
+          <span>ourstrip</span>
         </a>
         <div className="topbar-meta">
           <span className="live-dot" />
@@ -1175,6 +1195,11 @@ export default function App() {
                   <small>{roomRole ? "Turn on the camera when you&apos;re ready" : "Create or join a booth to get started"}</small>
                 </div>
               )}
+              {stream && !cameraPreviewReady && (
+                <div className="camera-preview-status" role="status">
+                  {cameraError ? "CAMERA PREVIEW UNAVAILABLE" : "STARTING CAMERA PREVIEW"}
+                </div>
+              )}
               <span className="stage-corner corner-tl" />
               <span className="stage-corner corner-tr" />
               <span className="stage-corner corner-bl" />
@@ -1296,7 +1321,7 @@ export default function App() {
         </div>
 
         <footer className="page-footer">
-          <span>FLASHROOM · MADE FOR THE GOOD STUFF</span>
+          <span>OURSTRIP · MADE FOR THE GOOD STUFF</span>
           <span>Camera and photos stay between booth guests</span>
         </footer>
       </main>

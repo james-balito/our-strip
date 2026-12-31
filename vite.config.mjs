@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { attachSignalingServer } from "./signaling.js";
 
 const signalingPlugin = {
-  name: "flashroom-signaling",
+  name: "ourstrip-signaling",
   configureServer(server) {
     if (server.httpServer) attachSignalingServer(server.httpServer);
   },
