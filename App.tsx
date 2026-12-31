@@ -50,6 +50,7 @@ const themes: Theme[] = [
 ];
 
 const PHOTO_LIMIT = 4;
+const CAMERA_REQUEST_TIMEOUT_MS = 12_000;
 
 async function createPhotostrip(photos: Photo[], background: string, accent: string) {
   const canvas = document.createElement("canvas");
@@ -154,7 +155,7 @@ function cameraAccessError(error: unknown) {
   if (!(error instanceof Error)) return "Camera access was denied or failed.";
 
   if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
-    return "Camera permission is blocked. Allow camera access for this site in your browser settings, then try again.";
+    return "Camera is blocked. In Chrome or Edge, open the site controls beside the address bar, set Camera to Allow, then reload this page.";
   }
   if (error.name === "NotFoundError") {
     return "No camera was found. Connect or enable a camera, then try again.";
@@ -222,6 +223,7 @@ export default function App() {
   const autoJoinAttemptedRef = useRef(false);
   const localStreamAddedRef = useRef(false);
   const cameraRequestInProgressRef = useRef(false);
+  const cameraRequestIdRef = useRef(0);
 
   const themeStyle = {
     "--page": theme.background,
@@ -484,6 +486,9 @@ export default function App() {
       return;
     }
 
+    cameraRequestIdRef.current += 1;
+    cameraRequestInProgressRef.current = false;
+    setCameraOpening(false);
     closePeerConnection();
     websocketRef.current?.close();
     roleRef.current = null;
@@ -756,13 +761,24 @@ export default function App() {
     if (cameraRequestInProgressRef.current) return;
 
     cameraRequestInProgressRef.current = true;
+    const requestId = ++cameraRequestIdRef.current;
     setCameraOpening(true);
+    const requestTimeout = window.setTimeout(() => {
+      if (cameraRequestIdRef.current !== requestId) return;
+      cameraRequestIdRef.current += 1;
+      cameraRequestInProgressRef.current = false;
+      setCameraOpening(false);
+      setCameraError(
+        "The browser did not finish the camera request. In Chrome or Edge, open the site controls beside the address bar, set Camera to Allow, then try again.",
+      );
+    }, CAMERA_REQUEST_TIMEOUT_MS);
+
     try {
       const nextStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "user" } },
         audio: false,
       });
-      if (!roleRef.current) {
+      if (cameraRequestIdRef.current !== requestId || !roleRef.current) {
         nextStream.getTracks().forEach((track) => track.stop());
         return;
       }
@@ -776,14 +792,22 @@ export default function App() {
       }
       setStream(nextStream);
     } catch (error) {
-      setCameraError(cameraAccessError(error));
+      if (cameraRequestIdRef.current === requestId) {
+        setCameraError(cameraAccessError(error));
+      }
     } finally {
-      cameraRequestInProgressRef.current = false;
-      setCameraOpening(false);
+      window.clearTimeout(requestTimeout);
+      if (cameraRequestIdRef.current === requestId) {
+        cameraRequestInProgressRef.current = false;
+        setCameraOpening(false);
+      }
     }
   }
 
   function stopCamera() {
+    cameraRequestIdRef.current += 1;
+    cameraRequestInProgressRef.current = false;
+    setCameraOpening(false);
     const connection = peerConnectionRef.current;
     if (stream && connection && localStreamAddedRef.current) {
       try {
