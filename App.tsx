@@ -194,6 +194,7 @@ export default function App() {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState("");
+  const [cameraOpening, setCameraOpening] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [showStripEditor, setShowStripEditor] = useState(false);
   const [stripPreviewUrl, setStripPreviewUrl] = useState("");
@@ -219,6 +220,7 @@ export default function App() {
   const guestNegotiationQueuedRef = useRef(false);
   const autoJoinAttemptedRef = useRef(false);
   const localStreamAddedRef = useRef(false);
+  const cameraRequestInProgressRef = useRef(false);
 
   const themeStyle = {
     "--page": theme.background,
@@ -731,10 +733,13 @@ export default function App() {
       setCameraError("Camera access is unavailable. Open this page on localhost or over HTTPS.");
       return;
     }
+    if (cameraRequestInProgressRef.current) return;
 
+    cameraRequestInProgressRef.current = true;
+    setCameraOpening(true);
     try {
       const nextStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
+        video: { facingMode: { ideal: "user" } },
         audio: false,
       });
       if (!roleRef.current) {
@@ -752,6 +757,9 @@ export default function App() {
       setStream(nextStream);
     } catch (error) {
       setCameraError(cameraAccessError(error));
+    } finally {
+      cameraRequestInProgressRef.current = false;
+      setCameraOpening(false);
     }
   }
 
@@ -1183,7 +1191,9 @@ export default function App() {
 
             <div className="camera-controls">
               <div className="control-hint">
-                {roomRole === "host" && photos.length < PHOTO_LIMIT ? (
+                {cameraOpening ? (
+                  <span role="status">Allow camera access in your browser prompt</span>
+                ) : roomRole === "host" && photos.length < PHOTO_LIMIT ? (
                   <>
                     <span className="keyboard-key">SPACE</span>
                     <span>for frame {photos.length + 1}</span>
@@ -1209,9 +1219,9 @@ export default function App() {
               ) : stream && roomRole === "guest" ? (
                 <span className="guest-capture-status">Waiting for the host to capture</span>
               ) : (
-                <button className="start-camera-button" type="button" onClick={() => void openCamera()} disabled={!roomRole}>
+                <button className="start-camera-button" type="button" onClick={() => void openCamera()} disabled={!roomRole || cameraOpening}>
                   <span aria-hidden="true">◎</span>
-                  Turn on camera
+                  {cameraOpening ? "Waiting for permission…" : "Turn on camera"}
                 </button>
               )}
               <button
