@@ -1,0 +1,1363 @@
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import "./styles.css";
+
+type Theme = {
+  name: string;
+  background: string;
+  accent: string;
+  paper: string;
+};
+
+type Member = {
+  id: string;
+  peerId: string;
+  role: "host" | "guest";
+};
+
+type Photo = {
+  id: string;
+  url: string;
+  takenAt: string;
+};
+
+type RoomMessage =
+  | {
+      type: "joined";
+      roomId: string;
+      role: "host" | "guest";
+      memberId: string;
+      peerId: string;
+      partner: Member | null;
+      members: Member[];
+      iceServers: RTCIceServer[];
+    }
+  | { type: "partner-joined"; partner: Member; members: Member[] }
+  | { type: "partner-left"; members: Member[] }
+  | { type: "signal"; from: string; signal: SignalPayload }
+  | { type: "error"; message: string };
+
+type ConnectionStatus = "idle" | "connecting" | "waiting" | "paired" | "disconnected" | "error";
+type SignalPayload =
+  | { type: "description"; description: RTCSessionDescriptionInit }
+  | { type: "candidate"; candidate: RTCIceCandidateInit }
+  | { type: "renegotiate" };
+
+const themes: Theme[] = [
+  { name: "Midnight", background: "#211d32", accent: "#f6a885", paper: "#382e45" },
+  { name: "Matcha", background: "#e7eadc", accent: "#648d6e", paper: "#f8f8ef" },
+  { name: "Peach", background: "#f2dfd8", accent: "#c56f58", paper: "#fff5ef" },
+  { name: "Blue hour", background: "#dce7ef", accent: "#527caa", paper: "#f4f8fc" },
+];
+
+const PHOTO_LIMIT = 4;
+
+async function createPhotostrip(photos: Photo[], background: string, accent: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 600;
+  canvas.height = 1800;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser could not create the photo strip.");
+
+  context.fillStyle = background;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  const ink = readableInk(background);
+  const muted = ink === "#282538" ? "#756b70" : "#c2b6c0";
+  context.fillStyle = accent;
+  context.beginPath();
+  context.arc(300, 50, 5, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = ink;
+  context.textAlign = "center";
+  context.font = "600 16px 'Cascadia Code', Consolas, monospace";
+  context.fillText("FLASHROOM  ·  PHOTO STRIP", 300, 87);
+  context.font = "700 32px 'Aptos Display', 'Segoe UI', sans-serif";
+  context.fillText("Our little moment", 300, 132);
+  context.fillStyle = muted;
+  context.font = "14px 'Cascadia Code', Consolas, monospace";
+  context.fillText("FOUR FRAMES, ONE GOOD MEMORY", 300, 160);
+
+  const frameX = 38;
+  const frameWidth = canvas.width - frameX * 2;
+  const frameHeight = 323;
+  const gap = 16;
+  const startY = 184;
+
+  for (const [index, photo] of photos.entries()) {
+    const image = new Image();
+    image.src = photo.url;
+    await image.decode();
+
+    const y = startY + index * (frameHeight + gap);
+    context.save();
+    context.beginPath();
+    context.roundRect(frameX, y, frameWidth, frameHeight, 9);
+    context.clip();
+
+    const scale = Math.max(frameWidth / image.width, frameHeight / image.height);
+    const width = image.width * scale;
+    const height = image.height * scale;
+    context.drawImage(image, frameX + (frameWidth - width) / 2, y + (frameHeight - height) / 2, width, height);
+    context.restore();
+
+    context.strokeStyle = `${ink}35`;
+    context.lineWidth = 1;
+    context.beginPath();
+    context.roundRect(frameX, y, frameWidth, frameHeight, 9);
+    context.stroke();
+
+    context.textAlign = "left";
+    context.fillStyle = muted;
+    context.font = "12px 'Cascadia Code', Consolas, monospace";
+    context.fillText(`FRAME 0${index + 1}`, frameX, y + frameHeight + 13);
+  }
+
+  const footerY = startY + PHOTO_LIMIT * (frameHeight + gap) - gap + 62;
+  context.fillStyle = accent;
+  context.fillRect(248, footerY - 15, 104, 2);
+  context.fillStyle = ink;
+  context.textAlign = "center";
+  context.font = "600 15px 'Aptos Display', 'Segoe UI', sans-serif";
+  context.fillText("Thanks for making a little magic.", 300, footerY + 17);
+  context.fillStyle = muted;
+  context.font = "12px 'Cascadia Code', Consolas, monospace";
+  context.fillText(new Date().toLocaleDateString(), 300, footerY + 44);
+  context.font = "10px 'Cascadia Code', Consolas, monospace";
+  context.fillText("2 x 6 RATIO  ·  600 x 1800 PX", 300, footerY + 66);
+  context.fillStyle = accent;
+  context.beginPath();
+  context.arc(300, 1740, 4, 0, Math.PI * 2);
+  context.fill();
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("The photo strip could not be exported."));
+    }, "image/jpeg", 0.94);
+  });
+}
+
+function readableInk(hex: string) {
+  const normalized = hex.replace("#", "");
+  const parts = normalized.match(/.{2}/g);
+  if (!parts || parts.length !== 3) return "#211d32";
+
+  const [red, green, blue] = parts.map((part) => parseInt(part, 16) / 255);
+  const luminance = [red, green, blue]
+    .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+    .reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
+
+  return luminance > 0.42 ? "#282538" : "#fbf7f2";
+}
+
+function createMemberId() {
+  if (typeof crypto === "undefined" || typeof crypto.getRandomValues !== "function") {
+    throw new Error("Secure random photo-booth IDs require HTTPS or localhost.");
+  }
+
+  const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+  const randomPart = Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `PB-${randomPart.toUpperCase()}`;
+}
+
+export default function App() {
+  const [theme, setTheme] = useState<Theme>(themes[0]);
+  const [stripPaper, setStripPaper] = useState(themes[0].paper);
+  const [hasStarted, setHasStarted] = useState(() => new URLSearchParams(window.location.search).has("room"));
+  const [localMemberId] = useState(createMemberId);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [memberId, setMemberId] = useState("");
+  const [roomCode, setRoomCode] = useState("");
+  const [roomRole, setRoomRole] = useState<"host" | "guest" | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("idle");
+  const [connectionError, setConnectionError] = useState("");
+  const [inviteCopied, setInviteCopied] = useState(false);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [cameraError, setCameraError] = useState("");
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [showStripEditor, setShowStripEditor] = useState(false);
+  const [stripPreviewUrl, setStripPreviewUrl] = useState("");
+  const [stripError, setStripError] = useState("");
+  const [flash, setFlash] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const partnerVideoRef = useRef<HTMLVideoElement>(null);
+  const photosRef = useRef<Photo[]>([]);
+  const websocketRef = useRef<WebSocket | null>(null);
+  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const dataChannelRef = useRef<RTCDataChannel | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const roleRef = useRef<"host" | "guest" | null>(null);
+  const partnerPeerIdRef = useRef("");
+  const iceServersRef = useRef<RTCIceServer[]>([]);
+  const pendingPhotosRef = useRef<Blob[]>([]);
+  const incomingTransferRef = useRef<{ total: number; chunks: BlobPart[] } | null>(null);
+  const photoSendQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const signalQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const offerInProgressRef = useRef(false);
+  const negotiationQueuedRef = useRef(false);
+  const guestNegotiationQueuedRef = useRef(false);
+  const autoJoinAttemptedRef = useRef(false);
+  const localStreamAddedRef = useRef(false);
+
+  const themeStyle = {
+    "--page": theme.background,
+    "--ink": readableInk(theme.background),
+    "--accent": theme.accent,
+    "--strip-paper": stripPaper,
+    "--strip-ink": readableInk(stripPaper),
+  } as CSSProperties;
+
+  function handlePeerData(data: string | ArrayBuffer | Blob) {
+    if (typeof data === "string") {
+      try {
+        const message = JSON.parse(data) as { type?: string; color?: string; total?: number };
+        if (message.type === "strip-paper" && typeof message.color === "string" && /^#[\da-f]{6}$/i.test(message.color)) {
+          setStripPaper(message.color);
+        }
+        if (message.type === "photo-start") {
+          if (!Number.isInteger(message.total) || !message.total || message.total > 256) {
+            setConnectionError("Your friend sent an invalid photo.");
+            return;
+          }
+          incomingTransferRef.current = { total: message.total, chunks: [] };
+        }
+      } catch {
+        setConnectionError("A shared booth update could not be read.");
+      }
+      return;
+    }
+
+    const transfer = incomingTransferRef.current;
+    if (!transfer) {
+      setConnectionError("A shared photo arrived without its frame information.");
+      return;
+    }
+
+    transfer.chunks.push(data);
+    if (transfer.chunks.length < transfer.total) return;
+    const imageBlob = new Blob(transfer.chunks, { type: "image/jpeg" });
+    incomingTransferRef.current = null;
+    const url = URL.createObjectURL(imageBlob);
+    if (photosRef.current.length >= PHOTO_LIMIT) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const nextPhotos = [...photosRef.current, { id: createMemberId(), url, takenAt: new Date().toLocaleTimeString() }];
+    photosRef.current = nextPhotos;
+    setPhotos(nextPhotos);
+  }
+
+  function sendSignal(partnerPeerId: string, signal: SignalPayload) {
+    const socket = websocketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "signal", to: partnerPeerId, signal }));
+    }
+  }
+
+  function sendPhotoToFriend(connection: RTCPeerConnection, photo: Blob) {
+    photoSendQueueRef.current = photoSendQueueRef.current
+      .then(async () => {
+        const channel = dataChannelRef.current;
+        if (peerConnectionRef.current !== connection) return;
+        if (!channel || channel.readyState !== "open") {
+          pendingPhotosRef.current.push(photo);
+          return;
+        }
+
+        const bytes = new Uint8Array(await photo.arrayBuffer());
+        const chunkSize = 48 * 1024;
+        const total = Math.ceil(bytes.length / chunkSize);
+        channel.send(JSON.stringify({ type: "photo-start", total }));
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+          if (channel.readyState !== "open") {
+            pendingPhotosRef.current.push(photo);
+            return;
+          }
+          channel.send(bytes.slice(offset, Math.min(offset + chunkSize, bytes.length)));
+        }
+      })
+      .catch(() => setConnectionError("The photo was saved here but could not be shared."));
+  }
+
+  async function createPeerOffer(connection: RTCPeerConnection, partnerPeerId: string) {
+    if (peerConnectionRef.current !== connection) return;
+    if (connection.signalingState !== "stable" || offerInProgressRef.current) {
+      negotiationQueuedRef.current = true;
+      return;
+    }
+
+    offerInProgressRef.current = true;
+    try {
+      const offer = await connection.createOffer();
+      if (peerConnectionRef.current !== connection || connection.signalingState !== "stable") return;
+      await connection.setLocalDescription(offer);
+      if (connection.localDescription) {
+        sendSignal(partnerPeerId, { type: "description", description: connection.localDescription.toJSON() });
+      }
+    } catch (error) {
+      if (peerConnectionRef.current === connection) {
+        setConnectionStatus("error");
+        setConnectionError(error instanceof Error ? `Could not start the camera connection: ${error.message}` : "Could not start the camera connection.");
+      }
+    } finally {
+      offerInProgressRef.current = false;
+    }
+  }
+
+  function receivePeerSignal(signal: SignalPayload, from: string) {
+    signalQueueRef.current = signalQueueRef.current
+      .then(async () => {
+        const connection = peerConnectionRef.current;
+        if (!connection || partnerPeerIdRef.current !== from) return;
+
+        if (signal.type === "renegotiate") {
+          if (roleRef.current === "host" && partnerPeerIdRef.current) {
+            await createPeerOffer(connection, partnerPeerIdRef.current);
+          }
+          return;
+        }
+
+        if (signal.type === "candidate") {
+          if (connection.remoteDescription) {
+            await connection.addIceCandidate(signal.candidate);
+          } else {
+            pendingCandidatesRef.current.push(signal.candidate);
+          }
+          return;
+        }
+
+        await connection.setRemoteDescription(signal.description);
+        for (const candidate of pendingCandidatesRef.current.splice(0)) {
+          await connection.addIceCandidate(candidate);
+        }
+        if (signal.description.type === "offer") {
+          await connection.setLocalDescription(await connection.createAnswer());
+          if (connection.localDescription && partnerPeerIdRef.current) {
+            sendSignal(partnerPeerIdRef.current, {
+              type: "description",
+              description: connection.localDescription.toJSON(),
+            });
+          }
+        }
+      })
+      .catch((error: unknown) => {
+        setConnectionStatus("error");
+        setConnectionError(error instanceof Error ? `Could not connect to your friend: ${error.message}` : "Could not connect to your friend.");
+      });
+  }
+
+  function closePeerConnection() {
+    dataChannelRef.current?.close();
+    dataChannelRef.current = null;
+    peerConnectionRef.current?.close();
+    peerConnectionRef.current = null;
+    partnerPeerIdRef.current = "";
+    localStreamAddedRef.current = false;
+    pendingCandidatesRef.current = [];
+    negotiationQueuedRef.current = false;
+    guestNegotiationQueuedRef.current = false;
+    offerInProgressRef.current = false;
+  }
+
+  function addLocalStreamToPeer(localStream: MediaStream) {
+    const connection = peerConnectionRef.current;
+    if (!connection || localStreamAddedRef.current) return;
+    for (const track of localStream.getTracks()) connection.addTrack(track, localStream);
+    localStreamAddedRef.current = true;
+  }
+
+  function setupPeerConnection(initiator: boolean, partnerPeerId: string) {
+    closePeerConnection();
+    if (typeof RTCPeerConnection === "undefined") {
+      setConnectionStatus("error");
+      setConnectionError("Live camera sharing is not supported by this browser.");
+      return;
+    }
+
+    const connection = new RTCPeerConnection({ iceServers: iceServersRef.current });
+    peerConnectionRef.current = connection;
+    partnerPeerIdRef.current = partnerPeerId;
+    signalQueueRef.current = Promise.resolve();
+    setConnectionStatus("connecting");
+
+    connection.onicecandidate = (event) => {
+      if (event.candidate) sendSignal(partnerPeerId, { type: "candidate", candidate: event.candidate.toJSON() });
+    };
+    connection.ontrack = (event) => {
+      if (event.streams[0]) setRemoteStream(event.streams[0]);
+    };
+    connection.onconnectionstatechange = () => {
+      if (peerConnectionRef.current !== connection) return;
+      if (connection.connectionState === "connected") setConnectionStatus("paired");
+      if (connection.connectionState === "disconnected") setConnectionStatus("waiting");
+      if (connection.connectionState === "failed") {
+        setConnectionStatus("error");
+        setConnectionError("The camera connection failed. Check your network and try again.");
+      }
+    };
+    connection.oniceconnectionstatechange = () => {
+      if (peerConnectionRef.current === connection && connection.iceConnectionState === "failed") {
+        setConnectionStatus("error");
+        setConnectionError("Could not find a direct camera route. Configure a TURN relay on the production server.");
+      }
+    };
+    connection.ondatachannel = (event) => setupDataChannel(event.channel);
+    if (initiator) setupDataChannel(connection.createDataChannel("flashroom-photos"));
+    connection.onnegotiationneeded = () => {
+      if (roleRef.current === "host") {
+        void createPeerOffer(connection, partnerPeerId);
+      } else if (connection.signalingState === "stable") {
+        sendSignal(partnerPeerId, { type: "renegotiate" });
+      } else {
+        guestNegotiationQueuedRef.current = true;
+      }
+    };
+    connection.onsignalingstatechange = () => {
+      if (connection.signalingState !== "stable") return;
+      if (roleRef.current === "host" && negotiationQueuedRef.current) {
+        negotiationQueuedRef.current = false;
+        void createPeerOffer(connection, partnerPeerId);
+      }
+      if (roleRef.current === "guest" && guestNegotiationQueuedRef.current) {
+        guestNegotiationQueuedRef.current = false;
+        sendSignal(partnerPeerId, { type: "renegotiate" });
+      }
+    };
+    if (localStreamRef.current) addLocalStreamToPeer(localStreamRef.current);
+  }
+
+  function setupDataChannel(channel: RTCDataChannel) {
+    dataChannelRef.current = channel;
+    channel.binaryType = "arraybuffer";
+    channel.onopen = () => {
+      setConnectionStatus("paired");
+      const connection = peerConnectionRef.current;
+      if (connection && roleRef.current === "host") {
+        channel.send(JSON.stringify({ type: "strip-paper", color: stripPaper }));
+      }
+      for (const photo of pendingPhotosRef.current.splice(0)) {
+        if (connection) sendPhotoToFriend(connection, photo);
+      }
+    };
+    channel.onmessage = (event) => {
+      if (typeof event.data === "string" || event.data instanceof Blob || event.data instanceof ArrayBuffer) {
+        handlePeerData(event.data);
+      } else {
+        setConnectionError("Your friend sent an unsupported photo format.");
+      }
+    };
+    channel.onerror = () => {
+      if (dataChannelRef.current !== channel || channel.readyState === "closed") return;
+      setConnectionError("The shared photo connection encountered an error.");
+    };
+  }
+
+  function connectToRoom(value: string) {
+    const normalizedCode = value.trim().toUpperCase();
+    if (!/^PB-[A-Z0-9]{32}$/.test(normalizedCode)) {
+      setConnectionError("Enter a valid 128-bit photo-booth invite ID.");
+      setConnectionStatus("error");
+      return;
+    }
+
+    closePeerConnection();
+    websocketRef.current?.close();
+    roleRef.current = null;
+    setRoomRole(null);
+    setRemoteStream(null);
+    setRoomCode(normalizedCode);
+    setMemberId("");
+    setMembers([]);
+    setConnectionError("");
+    setConnectionStatus("connecting");
+    setHasStarted(true);
+    window.history.replaceState(null, "", `${window.location.pathname}?room=${normalizedCode}`);
+    photosRef.current.forEach((photo) => URL.revokeObjectURL(photo.url));
+    photosRef.current = [];
+    setPhotos([]);
+    setShowStripEditor(false);
+    pendingPhotosRef.current = [];
+    incomingTransferRef.current = null;
+    photoSendQueueRef.current = Promise.resolve();
+
+    const socketUrl = new URL("/signal", window.location.href);
+    socketUrl.protocol = socketUrl.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(socketUrl);
+    websocketRef.current = socket;
+
+    socket.addEventListener("open", () => {
+      if (websocketRef.current !== socket) return;
+      socket.send(
+        JSON.stringify({
+          type: "join",
+          roomId: normalizedCode,
+          memberId: localMemberId,
+          peerId: createMemberId(),
+        }),
+      );
+    });
+    socket.addEventListener("message", (event: MessageEvent<string>) => {
+      if (websocketRef.current !== socket) return;
+      let message: RoomMessage;
+      try {
+        message = JSON.parse(event.data) as RoomMessage;
+      } catch {
+        setConnectionError("The photo-booth server sent an invalid response.");
+        return;
+      }
+
+      if (message.type === "error") {
+        setConnectionError(message.message);
+        setConnectionStatus("error");
+        return;
+      }
+
+      if (message.type === "joined") {
+        roleRef.current = message.role;
+        iceServersRef.current = message.iceServers;
+        setRoomRole(message.role);
+        setRoomCode(message.roomId);
+        setMembers(message.members);
+        setConnectionError("");
+        setConnectionStatus(message.partner ? "connecting" : "waiting");
+        if (message.role === "guest" && message.partner) {
+          setupPeerConnection(false, message.partner.peerId);
+        }
+        return;
+      }
+
+      if (message.type === "partner-joined") {
+        setMembers(message.members);
+        if (roleRef.current === "host") setupPeerConnection(true, message.partner.peerId);
+        return;
+      }
+
+      if (message.type === "partner-left") {
+        closePeerConnection();
+        setRemoteStream(null);
+        setMembers(message.members);
+        const localMember = message.members.find((member) => member.id === localMemberId);
+        if (localMember) {
+          roleRef.current = localMember.role;
+          setRoomRole(localMember.role);
+        }
+        setConnectionStatus("waiting");
+        setConnectionError("Your friend left the booth. Share the invite ID to reconnect.");
+        return;
+      }
+
+      if (message.type === "signal") {
+        receivePeerSignal(message.signal, message.from);
+      }
+    });
+    socket.addEventListener("error", () => {
+      setConnectionStatus("error");
+      setConnectionError("Could not reach the photo-booth server. Try again in a moment.");
+    });
+    socket.addEventListener("close", () => {
+      if (websocketRef.current === socket && roleRef.current) {
+        setConnectionStatus("disconnected");
+        setConnectionError("Your booth connection ended. Rejoin with the invite ID.");
+      }
+    });
+  }
+
+  function createInviteRoom() {
+    let inviteCode = createMemberId();
+    while (inviteCode === localMemberId) inviteCode = createMemberId();
+    connectToRoom(inviteCode);
+  }
+
+  function joinWithId(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!memberId.trim()) return;
+    connectToRoom(memberId);
+  }
+
+  async function copyInviteLink() {
+    if (!roomCode) return;
+    const inviteUrl = new URL(window.location.href);
+    inviteUrl.searchParams.set("room", roomCode);
+    try {
+      await navigator.clipboard.writeText(inviteUrl.toString());
+      setInviteCopied(true);
+      window.setTimeout(() => setInviteCopied(false), 1800);
+      setConnectionError("");
+    } catch {
+      setConnectionError("Clipboard access was blocked. Share this invite ID instead: " + roomCode);
+    }
+  }
+
+  useEffect(() => {
+    photosRef.current = photos;
+  }, [photos]);
+
+  useEffect(() => {
+    const inviteCode = new URLSearchParams(window.location.search).get("room");
+    if (!inviteCode || autoJoinAttemptedRef.current) return;
+    autoJoinAttemptedRef.current = true;
+    connectToRoom(inviteCode);
+  }, []);
+
+  useEffect(() => {
+    if (photos.length === PHOTO_LIMIT) setShowStripEditor(true);
+  }, [photos.length]);
+
+  useEffect(() => {
+    if (remoteStream && partnerVideoRef.current) {
+      partnerVideoRef.current.srcObject = remoteStream;
+      void partnerVideoRef.current.play().catch(() => {
+        setCameraError("Your friend's camera is connected, but its preview could not start.");
+      });
+    }
+
+    return () => {
+      if (partnerVideoRef.current) partnerVideoRef.current.srcObject = null;
+    };
+  }, [remoteStream]);
+
+  useEffect(() => {
+    if (roomRole === "host" && dataChannelRef.current?.readyState === "open") {
+      try {
+        dataChannelRef.current.send(JSON.stringify({ type: "strip-paper", color: stripPaper }));
+      } catch {
+        setConnectionError("The photo-strip color could not be shared with your friend.");
+      }
+    }
+  }, [connectionStatus, roomRole, stripPaper]);
+
+  useEffect(() => {
+    if (!showStripEditor) return;
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setShowStripEditor(false);
+    }
+
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showStripEditor]);
+
+  useEffect(
+    () => () => {
+      photosRef.current.forEach((photo) => URL.revokeObjectURL(photo.url));
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (photos.length !== PHOTO_LIMIT) {
+      setStripPreviewUrl("");
+      setStripError("");
+      return;
+    }
+
+    let active = true;
+    let previewUrl = "";
+    setStripPreviewUrl("");
+    setStripError("");
+    void createPhotostrip(photos, stripPaper, theme.accent)
+      .then((blob) => {
+        if (!active) return;
+        previewUrl = URL.createObjectURL(blob);
+        setStripPreviewUrl(previewUrl);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setStripError(
+            error instanceof Error ? error.message : "The photo strip could not be generated.",
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [photos, stripPaper, theme.accent]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !stream) return;
+
+    video.srcObject = stream;
+    void video.play().catch((error: unknown) => {
+      setCameraError(
+        `The camera opened, but the preview could not start: ${
+          error instanceof Error ? error.message : "unknown playback error"
+        }`,
+      );
+    });
+
+    return () => {
+      video.srcObject = null;
+    };
+  }, [stream]);
+
+  useEffect(
+    () => () => {
+      stream?.getTracks().forEach((track) => track.stop());
+    },
+    [stream],
+  );
+
+  async function openCamera() {
+    setCameraError("");
+    if (!roomRole) {
+      setCameraError("Create a photo-booth invite or join a friend's invite first.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Camera access is unavailable. Open this page on localhost or over HTTPS.");
+      return;
+    }
+
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+        audio: false,
+      });
+      if (!roleRef.current) {
+        nextStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      localStreamRef.current = nextStream;
+      try {
+        addLocalStreamToPeer(nextStream);
+      } catch (error) {
+        nextStream.getTracks().forEach((track) => track.stop());
+        localStreamRef.current = null;
+        throw error;
+      }
+      setStream(nextStream);
+    } catch (error) {
+      setCameraError(
+        `Could not access the camera: ${
+          error instanceof Error ? error.message : "camera permission was denied"
+        }`,
+      );
+    }
+  }
+
+  function stopCamera() {
+    const connection = peerConnectionRef.current;
+    if (stream && connection && localStreamAddedRef.current) {
+      try {
+        for (const track of stream.getTracks()) {
+          const sender = connection.getSenders().find((item) => item.track === track);
+          if (sender) connection.removeTrack(sender);
+        }
+      } catch (error) {
+        setConnectionError(
+          error instanceof Error ? `Could not disconnect your camera: ${error.message}` : "Could not disconnect your camera.",
+        );
+      }
+    }
+    stream?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
+    localStreamAddedRef.current = false;
+    setStream(null);
+  }
+
+  const capturePhoto = useCallback(() => {
+    const video = videoRef.current;
+    if (roomRole !== "host") {
+      setCameraError("The booth host takes the shared photo-strip captures.");
+      return;
+    }
+    if (photosRef.current.length >= PHOTO_LIMIT) {
+      setShowStripEditor(true);
+      return;
+    }
+    if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      setCameraError("Start the camera and wait for the preview before taking a photo.");
+      return;
+    }
+
+    const canvas = document.createElement("canvas");
+    const partnerVideo = partnerVideoRef.current;
+    const partnerIsLive = Boolean(
+      remoteStream && partnerVideo && partnerVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
+    );
+    const photoWidth = video.videoWidth;
+    canvas.width = photoWidth * (partnerIsLive ? 2 : 1) + (partnerIsLive ? 10 : 0);
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context || canvas.width === 0 || canvas.height === 0) {
+      setCameraError("The camera frame could not be captured. Please try again.");
+      return;
+    }
+
+    const drawMirroredVideo = (source: HTMLVideoElement, x: number, width: number) => {
+      context.save();
+      context.translate(x + width, 0);
+      context.scale(-1, 1);
+      context.drawImage(source, 0, 0, width, canvas.height);
+      context.restore();
+    };
+    drawMirroredVideo(video, 0, photoWidth);
+    if (partnerIsLive && partnerVideo) drawMirroredVideo(partnerVideo, photoWidth + 10, photoWidth);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          setCameraError("The photo could not be saved. Please try again.");
+          return;
+        }
+        setCameraError("");
+        const photoUrl = URL.createObjectURL(blob);
+        if (photosRef.current.length >= PHOTO_LIMIT) {
+          URL.revokeObjectURL(photoUrl);
+          return;
+        }
+        const nextPhotos = [...photosRef.current, { id: createMemberId(), url: photoUrl, takenAt: new Date().toLocaleTimeString() }];
+        photosRef.current = nextPhotos;
+        setPhotos(nextPhotos);
+        const connection = peerConnectionRef.current;
+        if (connection && roomRole === "host") {
+          sendPhotoToFriend(connection, blob);
+        } else if (roomRole === "host") {
+          pendingPhotosRef.current.push(blob);
+        }
+        setFlash(true);
+        window.setTimeout(() => setFlash(false), 180);
+      },
+      "image/jpeg",
+      0.92,
+    );
+  }, [remoteStream, roomRole]);
+
+  useEffect(() => {
+    if (!stream || roomRole !== "host") return;
+
+    function captureOnSpace(event: KeyboardEvent) {
+      if (event.code !== "Space") return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target.closest("input, textarea, select, button, a, [contenteditable='true']")
+      ) {
+        return;
+      }
+      event.preventDefault();
+      capturePhoto();
+    }
+
+    window.addEventListener("keydown", captureOnSpace);
+    return () => window.removeEventListener("keydown", captureOnSpace);
+  }, [capturePhoto, roomRole, stream]);
+
+  function removePhoto(photo: Photo) {
+    URL.revokeObjectURL(photo.url);
+    const nextPhotos = photosRef.current.filter((item) => item.id !== photo.id);
+    photosRef.current = nextPhotos;
+    setPhotos(nextPhotos);
+  }
+
+  function downloadPhotostrip() {
+    if (!stripPreviewUrl) return;
+    const link = document.createElement("a");
+    link.href = stripPreviewUrl;
+    link.download = "flashroom-photo-strip.jpg";
+    link.click();
+  }
+
+  function returnToWelcome() {
+    stopCamera();
+    closePeerConnection();
+    websocketRef.current?.close();
+    websocketRef.current = null;
+    roleRef.current = null;
+    setRemoteStream(null);
+    setRoomRole(null);
+    setRoomCode("");
+    setMembers([]);
+    setConnectionStatus("idle");
+    setConnectionError("");
+    setCameraError("");
+    setHasStarted(false);
+    window.history.replaceState(null, "", window.location.pathname);
+  }
+
+  if (!hasStarted) {
+    return (
+      <div className="app-shell welcome-shell" style={themeStyle}>
+        <header className="topbar">
+          <a
+            className="brand"
+            href="#"
+            aria-label="Flashroom home"
+            onClick={(event) => {
+              event.preventDefault();
+            }}
+          >
+            <span className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>
+            <span>flashroom</span>
+          </a>
+          <div className="topbar-meta"><span className="live-dot" /><span>A LITTLE SPACE TO PLAY</span></div>
+          <span className="room-code">PHOTO BOOTH FOR TWO</span>
+        </header>
+        <main className="landing">
+          <section className="landing-copy">
+            <p className="eyebrow"><span className="landing-sparkle">✳</span> YOUR MOMENT STARTS HERE</p>
+            <h1>Four frames.<br />One <span>good memory.</span></h1>
+            <p className="landing-description">
+              Step in, find your light, and let the camera do its thing. We&apos;ll turn your four favorite
+              moments into a photo strip worth keeping.
+            </p>
+            <button className="start-camera-button landing-button" type="button" onClick={() => setHasStarted(true)}>
+              Let&apos;s make a photo strip <span aria-hidden="true">↗</span>
+            </button>
+            <p className="landing-note"><span className="landing-lock" aria-hidden="true">✳</span> Just you two · Your photos stay on this device</p>
+          </section>
+          <div className="landing-art" aria-label="Preview of a four-picture photo strip">
+            <div className="landing-orbit landing-orbit-one" />
+            <div className="landing-orbit landing-orbit-two" />
+            <div className="sample-strip">
+              <span className="sample-strip-heading">FLASHROOM</span>
+              <span className="sample-strip-title">little moments</span>
+              <div className="sample-photo sample-photo-one"><span>☼</span></div>
+              <div className="sample-photo sample-photo-two"><span>✿</span></div>
+              <div className="sample-photo sample-photo-three"><span>☁</span></div>
+              <div className="sample-photo sample-photo-four"><span>✦</span></div>
+              <span className="sample-strip-footer">FOUR FRAMES, ONE MEMORY</span>
+            </div>
+            <span className="landing-sticker sticker-one">say cheese!</span>
+            <span className="landing-sticker sticker-two">✳</span>
+            <span className="landing-sticker sticker-three">04 <small>SNAPS</small></span>
+          </div>
+        </main>
+        <footer className="landing-footer"><span>FLASHROOM · MADE FOR THE GOOD STUFF</span><span>Pick a mood. Pose. Repeat.</span></footer>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell" style={themeStyle}>
+      <header className="topbar">
+        <a
+          className="brand"
+          href="#"
+          aria-label="Return to welcome page"
+          onClick={(event) => {
+            event.preventDefault();
+            returnToWelcome();
+          }}
+        >
+          <span className="brand-mark" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+          </span>
+          <span>flashroom</span>
+        </a>
+        <div className="topbar-meta">
+          <span className="live-dot" />
+          <span>YOUR PRIVATE BOOTH</span>
+          <span className="topbar-divider" />
+          <span className="room-code">{roomCode || "CREATE A ROOM"}</span>
+        </div>
+        <button className="avatar-button" type="button" aria-label="Current booth">
+          <span>F</span>
+        </button>
+      </header>
+
+      <main className="page-content">
+        <section className="welcome-row">
+          <div>
+            <p className="eyebrow">A LITTLE SPACE TO PLAY</p>
+            <h1>
+              Make it a <span>moment.</span>
+            </h1>
+            <p className="welcome-copy">Good light, good company, and room for one more take.</p>
+          </div>
+          <div className="session-pill">
+            <span className="session-icon" aria-hidden="true">✳</span>
+            <span>
+              <strong>Just for you two</strong>
+              <small>Up to 2 people in this booth</small>
+            </span>
+          </div>
+        </section>
+
+        <div className="workspace-grid">
+          <aside className="side-panel">
+            <section className="panel-section members-section">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">YOUR PRIVATE BOOTH</p>
+                  <h2>Invite a friend</h2>
+                </div>
+                <span className="count-badge">{members.length}/2</span>
+              </div>
+
+              <div className="member-list">
+                {[0, 1].map((slot) => {
+                  const member = members[slot];
+                  return (
+                    <div className={`member-card ${member ? "member-active" : "member-empty"}`} key={slot}>
+                      <span className="member-avatar" aria-hidden="true">
+                        {member ? member.id.slice(0, 1).toUpperCase() : <span className="plus-mark">+</span>}
+                      </span>
+                      <span className="member-details">
+                        <strong>{member ? member.id : slot === 0 ? "Create a booth" : "Waiting for your friend"}</strong>
+                        <small>
+                          {member
+                            ? `${member.id === localMemberId ? "You" : "Friend"} · ${member.role === "host" ? "Host" : "Guest"}`
+                            : "Invite someone with a random ID"}
+                        </small>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <form className="join-form" onSubmit={joinWithId}>
+                <label htmlFor="member-id">Join with an invite ID</label>
+                <div className="input-wrap">
+                  <input
+                    id="member-id"
+                    value={memberId}
+                    onChange={(event) => setMemberId(event.target.value)}
+                    placeholder="Paste your invite ID"
+                    maxLength={36}
+                    disabled={connectionStatus === "connecting"}
+                  />
+                  <button type="submit" disabled={!memberId.trim() || connectionStatus === "connecting"} aria-label="Join booth with ID">
+                    ↗
+                  </button>
+                </div>
+              </form>
+              <button
+                className="random-button"
+                type="button"
+                onClick={createInviteRoom}
+                disabled={connectionStatus === "connecting" || connectionStatus === "paired"}
+              >
+                <span aria-hidden="true">✦</span>
+                Generate a random invite ID
+              </button>
+              {roomCode && (
+                <div className="invite-card">
+                  <div className={`connection-dot connection-${connectionStatus}`} />
+                  <span className="connection-label">
+                    {connectionStatus === "paired"
+                      ? "Your friend is here"
+                      : connectionStatus === "waiting"
+                        ? "Waiting for your friend"
+                        : connectionStatus === "connecting"
+                          ? "Connecting your cameras"
+                          : connectionStatus === "disconnected"
+                            ? "Connection ended"
+                            : "Invite ready"}
+                  </span>
+                  <strong className="invite-code">{roomCode}</strong>
+                  <button className="copy-invite-button" type="button" onClick={() => void copyInviteLink()}>
+                    {inviteCopied ? "Link copied!" : "Copy invite link"}
+                  </button>
+                </div>
+              )}
+              {connectionError && <p className="member-error" role="alert">{connectionError}</p>}
+              <p className="privacy-note">Share this random invite ID or link. Both cameras connect peer-to-peer.</p>
+            </section>
+
+            <section className="panel-section theme-section">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">SET THE MOOD</p>
+                  <h2>Booth theme</h2>
+                </div>
+                <span className="theme-sparkle" aria-hidden="true">✧</span>
+              </div>
+
+              <div className="theme-list">
+                {themes.map((preset) => (
+                  <button
+                    className={`theme-option ${theme.name === preset.name ? "theme-selected" : ""}`}
+                    type="button"
+                    key={preset.name}
+                    aria-pressed={theme.name === preset.name}
+                    onClick={() => {
+                      setTheme(preset);
+                      setStripPaper(preset.paper);
+                    }}
+                  >
+                    <span className="theme-swatch" style={{ backgroundColor: preset.background }}>
+                      <span style={{ backgroundColor: preset.accent }} />
+                    </span>
+                    <span>{preset.name}</span>
+                    {theme.name === preset.name && <span className="theme-check" aria-hidden="true">✓</span>}
+                  </button>
+                ))}
+              </div>
+
+              <div className="custom-colors">
+                <label>
+                  <span>Page color</span>
+                  <input
+                    type="color"
+                    aria-label="Choose booth background color"
+                    value={theme.background}
+                    onChange={(event) =>
+                      setTheme((current) => ({ ...current, name: "Custom", background: event.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  <span>Accent</span>
+                  <input
+                    type="color"
+                    aria-label="Choose booth accent color"
+                    value={theme.accent}
+                    onChange={(event) =>
+                      setTheme((current) => ({ ...current, name: "Custom", accent: event.target.value }))
+                    }
+                  />
+                </label>
+              </div>
+              {theme.name === "Custom" && <p className="custom-label">Custom page theme applied</p>}
+            </section>
+          </aside>
+
+          <section className="booth-panel">
+            <div className="booth-toolbar">
+              <div className="booth-title">
+                <span className="camera-icon" aria-hidden="true">◎</span>
+                <span>
+                  <strong>The photo room</strong>
+                  <small>Camera preview</small>
+                </span>
+              </div>
+              <span className="photo-count">{photos.length}/{PHOTO_LIMIT} FRAMES</span>
+            </div>
+
+            <div className={`camera-stage ${stream || remoteStream ? "camera-live" : ""} ${flash ? "camera-flash" : ""}`}>
+              {stream || remoteStream ? (
+                <div className={`camera-feed-grid ${stream && remoteStream ? "camera-feed-paired" : ""}`}>
+                  {stream && <video ref={videoRef} autoPlay muted playsInline aria-label="Your live camera preview" />}
+                  {remoteStream && (
+                    <video ref={partnerVideoRef} autoPlay muted playsInline aria-label="Your friend's live camera preview" />
+                  )}
+                </div>
+              ) : (
+                <div className="camera-placeholder">
+                  <div className="placeholder-orbit orbit-one" />
+                  <div className="placeholder-orbit orbit-two" />
+                  <div className="placeholder-camera">
+                    <span className="placeholder-lens" />
+                    <span className="placeholder-flash" />
+                  </div>
+                  <p>YOUR NEXT FAVORITE PHOTO</p>
+                  <small>{roomRole ? "Turn on the camera when you&apos;re ready" : "Create or join a booth to get started"}</small>
+                </div>
+              )}
+              <span className="stage-corner corner-tl" />
+              <span className="stage-corner corner-tr" />
+              <span className="stage-corner corner-bl" />
+              <span className="stage-corner corner-br" />
+              <div className="stage-label">
+                <span className={stream || remoteStream ? "live-dot" : "standby-dot"} />
+                {stream || remoteStream ? "LIVE PREVIEW" : "CAMERA STANDBY"}
+              </div>
+              {stream && <span className="mirror-label">MIRROR ON</span>}
+              {remoteStream && <span className="partner-camera-label">FRIEND IS HERE</span>}
+            </div>
+
+            {cameraError && <p className="feedback-message" role="alert">{cameraError}</p>}
+
+            <div className="camera-controls">
+              <div className="control-hint">
+                {roomRole === "host" && photos.length < PHOTO_LIMIT ? (
+                  <>
+                    <span className="keyboard-key">SPACE</span>
+                    <span>for frame {photos.length + 1}</span>
+                  </>
+                ) : roomRole === "host" ? (
+                  <span>4 frames captured</span>
+                ) : roomRole === "guest" ? (
+                  <span>Host takes the shared photos</span>
+                ) : (
+                  <span>Join a booth to take photos</span>
+                )}
+              </div>
+              {stream && roomRole === "host" ? (
+                <button
+                  className={`shutter-button ${photos.length >= PHOTO_LIMIT ? "shutter-complete" : ""}`}
+                  type="button"
+                  onClick={capturePhoto}
+                  aria-label={photos.length >= PHOTO_LIMIT ? "All four photos captured" : `Take photo ${photos.length + 1} of ${PHOTO_LIMIT}`}
+                  disabled={photos.length >= PHOTO_LIMIT}
+                >
+                  {photos.length >= PHOTO_LIMIT ? <span className="shutter-done">✓</span> : <span className="shutter-inner" />}
+                </button>
+              ) : stream && roomRole === "guest" ? (
+                <span className="guest-capture-status">Waiting for the host to capture</span>
+              ) : (
+                <button className="start-camera-button" type="button" onClick={() => void openCamera()} disabled={!roomRole}>
+                  <span aria-hidden="true">◎</span>
+                  Turn on camera
+                </button>
+              )}
+              <button
+                className="camera-toggle"
+                type="button"
+                onClick={stopCamera}
+                disabled={!stream}
+              >
+                Turn off
+              </button>
+            </div>
+
+            <section className="photo-section">
+              <div className="photo-section-heading">
+                <div>
+                  <h2>{photos.length === PHOTO_LIMIT ? "Your photo strip" : "Four-frame photo strip"}</h2>
+                  <p>{photos.length === PHOTO_LIMIT ? "A little memory, made by you." : `Take ${PHOTO_LIMIT - photos.length} more ${PHOTO_LIMIT - photos.length === 1 ? "photo" : "photos"} to make your strip.`}</p>
+                </div>
+                <span>{photos.length}/{PHOTO_LIMIT}</span>
+              </div>
+              <div className="capture-progress" aria-label={`${photos.length} of ${PHOTO_LIMIT} photos captured`}>
+                {Array.from({ length: PHOTO_LIMIT }, (_, index) => (
+                  <span className={index < photos.length ? "progress-filled" : ""} key={index} />
+                ))}
+              </div>
+              <div className="capture-grid">
+                {Array.from({ length: PHOTO_LIMIT }, (_, index) => {
+                  const photo = photos[index];
+                  return (
+                    <div className={`capture-slot ${photo ? "capture-slot-filled" : ""}`} key={photo?.id ?? index}>
+                      {photo ? (
+                        <>
+                          <img src={photo.url} alt={`Photo strip frame ${index + 1}`} />
+                          <span className="capture-slot-number">0{index + 1}</span>
+                          <button
+                            className="capture-remove"
+                            type="button"
+                            onClick={() => removePhoto(photo)}
+                            aria-label={`Remove photo ${index + 1}; later frames move up`}
+                          >×</button>
+                        </>
+                      ) : (
+                        <span className="capture-slot-placeholder">0{index + 1}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {photos.length === PHOTO_LIMIT && (
+                <div className="strip-result">
+                  <p className="strip-paper-caption"><span style={{ backgroundColor: stripPaper }} /> Photostrip background</p>
+                  {stripPreviewUrl ? (
+                    <>
+                      <img className="generated-strip" src={stripPreviewUrl} alt="Your custom four-photo photobooth strip" />
+                      <p className="strip-size-label">2 x 6 ratio · 600 x 1800 px</p>
+                      <button className="edit-strip-button" type="button" onClick={() => setShowStripEditor(true)}>
+                        Edit strip background
+                      </button>
+                      <button className="download-strip-button" type="button" onClick={downloadPhotostrip}>
+                        <span aria-hidden="true">↓</span> Download photo strip
+                      </button>
+                    </>
+                  ) : (
+                    <p className="strip-generating" role={stripError ? "alert" : undefined}>
+                      {stripError || "Putting your little strip together…"}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          </section>
+        </div>
+
+        <footer className="page-footer">
+          <span>FLASHROOM · MADE FOR THE GOOD STUFF</span>
+          <span>Camera and photos stay between booth guests</span>
+        </footer>
+      </main>
+        {showStripEditor && photos.length === PHOTO_LIMIT && (
+          <div
+            className="strip-editor-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setShowStripEditor(false);
+            }}
+          >
+            <section className="strip-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="strip-editor-title">
+              <header className="editor-header">
+                <div>
+                  <p className="eyebrow">FOUR FRAMES, ONE MEMORY</p>
+                  <h2 id="strip-editor-title">Make it yours.</h2>
+                </div>
+                <button className="editor-close" type="button" onClick={() => setShowStripEditor(false)} aria-label="Close strip editor">
+                  ×
+                </button>
+              </header>
+              <div className="editor-content">
+                <div className="editor-controls">
+                  <p className="editor-description">
+                    {roomRole === "host"
+                      ? "Choose the paper color for your photo strip. Your friend sees the changes too."
+                      : "The host is editing your shared photo strip. Changes appear here live."}
+                  </p>
+                  {roomRole === "host" && (
+                    <>
+                      <p className="editor-label">Pick a paper color</p>
+                      <div className="paper-swatches">
+                        {themes.map((preset) => (
+                          <button
+                            className={`paper-swatch ${stripPaper === preset.paper ? "paper-swatch-selected" : ""}`}
+                            type="button"
+                            key={preset.name}
+                            style={{ "--paper-color": preset.paper } as CSSProperties}
+                            aria-label={`${preset.name} photostrip paper`}
+                            aria-pressed={stripPaper === preset.paper}
+                            onClick={() => setStripPaper(preset.paper)}
+                          >
+                            <span />
+                            {preset.name}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="paper-custom-picker">
+                        <span>Custom paper color</span>
+                        <input
+                          type="color"
+                          aria-label="Choose custom photostrip background"
+                          value={stripPaper}
+                          onChange={(event) => setStripPaper(event.target.value)}
+                        />
+                      </label>
+                    </>
+                  )}
+                  {connectionStatus === "paired" && (
+                    <p className="editor-shared-note"><span className="live-dot" /> Shared live with {members.find((member) => member.role !== roomRole)?.id ?? "your friend"}</p>
+                  )}
+                  <button
+                    className="download-strip-button editor-download"
+                    type="button"
+                    onClick={downloadPhotostrip}
+                    disabled={!stripPreviewUrl}
+                  >
+                    <span aria-hidden="true">↓</span> Download photo strip
+                  </button>
+                  <button className="editor-done" type="button" onClick={() => setShowStripEditor(false)}>
+                    Done editing
+                  </button>
+                  {stripError && <p className="strip-generating" role="alert">{stripError}</p>}
+                </div>
+                <div className="editor-preview">
+                  <p className="strip-paper-caption"><span style={{ backgroundColor: stripPaper }} /> 2 x 6 photo strip</p>
+                  {stripPreviewUrl ? (
+                    <img className="generated-strip" src={stripPreviewUrl} alt="Live preview of your four-photo strip" />
+                  ) : (
+                    <p className="strip-generating">Putting your little strip together…</p>
+                  )}
+                  <span className="editor-resolution">600 x 1800 PX · READY TO KEEP</span>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+    </div>
+  );
+}
