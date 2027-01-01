@@ -801,7 +801,12 @@ export default function App() {
       }
 
       const nextStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "user" } },
+        video: {
+          facingMode: { ideal: "user" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30, max: 30 },
+        },
         audio: false,
       });
       if (cameraRequestIdRef.current !== requestId || !roleRef.current) {
