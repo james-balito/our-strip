@@ -170,14 +170,6 @@ async function createPhotostrip(
     context.roundRect(x, y, dimensions.frameWidth, dimensions.frameHeight, 9);
     context.stroke();
 
-    context.globalAlpha = 0.88;
-    context.fillStyle = background;
-    context.fillRect(x + 10, y + 10, 83, 24);
-    context.globalAlpha = 1;
-    context.fillStyle = ink;
-    context.textAlign = "left";
-    context.font = "600 10px 'Cascadia Code', Consolas, monospace";
-    context.fillText(`FRAME 0${index + 1}`, x + 17, y + 26);
   }
 
   const footerY = canvas.height - 96;
