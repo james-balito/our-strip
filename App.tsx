@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import "./styles.css";
 
 type Theme = {
@@ -152,7 +152,7 @@ function readableInk(hex: string) {
 }
 
 function cameraPermissionError(origin: string) {
-  return `Camera permission is blocked for ${origin}. Open this site's settings from the icon beside the address bar, set Camera to Allow, then reload. Browser-wide camera access is separate from this site permission.`;
+  return `Camera permission is blocked for ${origin}. Allow Camera in this site's settings and reload, or use the device camera/photo picker below.`;
 }
 
 async function queryCameraPermission() {
@@ -224,6 +224,7 @@ export default function App() {
   const [flash, setFlash] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const partnerVideoRef = useRef<HTMLVideoElement>(null);
+  const devicePhotoInputRef = useRef<HTMLInputElement>(null);
   const photosRef = useRef<Photo[]>([]);
   const websocketRef = useRef<WebSocket | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
@@ -775,7 +776,7 @@ export default function App() {
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Camera access is unavailable. Open this page on localhost or over HTTPS.");
+      setCameraError("Live camera access is unavailable. Use the device camera/photo picker below, or open this page on localhost or over HTTPS.");
       return;
     }
     if (cameraRequestInProgressRef.current) return;
@@ -852,6 +853,43 @@ export default function App() {
     setStream(null);
   }
 
+  const savePhotoBlob = useCallback((blob: Blob) => {
+    if (roomRole !== "host") {
+      setCameraError("The booth host takes the shared photo-strip captures.");
+      return;
+    }
+    if (photosRef.current.length >= PHOTO_LIMIT) {
+      setShowStripEditor(true);
+      return;
+    }
+
+    setCameraError("");
+    const photoUrl = URL.createObjectURL(blob);
+    const nextPhotos = [...photosRef.current, { id: createMemberId(), url: photoUrl, takenAt: new Date().toLocaleTimeString() }];
+    photosRef.current = nextPhotos;
+    setPhotos(nextPhotos);
+    const connection = peerConnectionRef.current;
+    if (connection) {
+      sendPhotoToFriend(connection, blob);
+    } else {
+      pendingPhotosRef.current.push(blob);
+    }
+    setFlash(true);
+    window.setTimeout(() => setFlash(false), 180);
+  }, [roomRole]);
+
+  function captureFromDevice(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setCameraError("Choose an image or take a photo with your device camera.");
+      return;
+    }
+    savePhotoBlob(file);
+  }
+
   const capturePhoto = useCallback(() => {
     const video = videoRef.current;
     if (roomRole !== "host") {
@@ -896,28 +934,12 @@ export default function App() {
           setCameraError("The photo could not be saved. Please try again.");
           return;
         }
-        setCameraError("");
-        const photoUrl = URL.createObjectURL(blob);
-        if (photosRef.current.length >= PHOTO_LIMIT) {
-          URL.revokeObjectURL(photoUrl);
-          return;
-        }
-        const nextPhotos = [...photosRef.current, { id: createMemberId(), url: photoUrl, takenAt: new Date().toLocaleTimeString() }];
-        photosRef.current = nextPhotos;
-        setPhotos(nextPhotos);
-        const connection = peerConnectionRef.current;
-        if (connection && roomRole === "host") {
-          sendPhotoToFriend(connection, blob);
-        } else if (roomRole === "host") {
-          pendingPhotosRef.current.push(blob);
-        }
-        setFlash(true);
-        window.setTimeout(() => setFlash(false), 180);
+        savePhotoBlob(blob);
       },
       "image/jpeg",
       0.92,
     );
-  }, [remoteStream, roomRole]);
+  }, [remoteStream, roomRole, savePhotoBlob]);
 
   useEffect(() => {
     if (!stream || roomRole !== "host") return;
@@ -1307,6 +1329,27 @@ export default function App() {
                 Turn off
               </button>
             </div>
+            {roomRole === "host" && photos.length < PHOTO_LIMIT && (
+              <div className="device-capture">
+                <input
+                  ref={devicePhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  aria-label="Take a photo with your device camera or choose an image"
+                  onChange={captureFromDevice}
+                  hidden
+                />
+                <button
+                  className="device-capture-button"
+                  type="button"
+                  onClick={() => devicePhotoInputRef.current?.click()}
+                >
+                  Use device camera or choose a photo
+                </button>
+                <small>If live camera access is blocked, try your device camera or photo picker.</small>
+              </div>
+            )}
 
             <section className="photo-section">
               <div className="photo-section-heading">

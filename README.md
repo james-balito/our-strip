@@ -15,6 +15,8 @@ Open the Vite URL in two browser tabs to try an invite. Allow camera access when
 
 Camera access requires a secure browser context: `localhost` is allowed for local development, and deployed sites must use HTTPS. In Chrome or Edge, open the site controls beside the address bar, set **Camera** to **Allow**, select the correct camera, and reload. Also allow desktop apps to use the camera in Windows **Settings > Privacy & security > Camera**. Close other apps that may be using the camera.
 
+If live camera access is blocked, the booth host can select **Use device camera or choose a photo** and capture or select one image per frame. Phones may open their native camera; desktop browsers usually open a file picker. The selected still photos are shared with the guest and used to build the strip, but this fallback does not provide a live preview.
+
 ## Run the production server
 
 ```sh
