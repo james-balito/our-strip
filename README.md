@@ -1,6 +1,6 @@
 # OurStrip
 
-A customizable photobooth with Solo and Duo modes. Duo guests connect with a private invite ID and share live camera feeds and captures. Choose square, portrait, or landscape photo framing, then customize the four-frame export with a classic vertical strip, a 2 x 2 grid, or a wide layout. Built-in and custom labels, paper colors, and action toasts are included; export dimensions adapt to the chosen layout and format.
+A customizable photobooth with Solo and Duo modes. Duo guests connect with a private invite ID and share live camera feeds and captures. Customize the four-frame export with a classic vertical strip, a 2 x 2 grid, or a wide layout, plus six Solo and six couples-only paper patterns. Choose square, portrait, or landscape photo framing; built-in and custom labels, paper colors, and action toasts are included. Export dimensions adapt to the chosen layout and format, and the selected pattern appears on the finished strip without changing the booth page background.
 
 ## Run locally
 

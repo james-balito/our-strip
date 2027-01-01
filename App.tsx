@@ -7,6 +7,23 @@ type Theme = {
   accent: string;
   paper: string;
 };
+type ThemePattern =
+  | "hearts"
+  | "sparkles"
+  | "flowers"
+  | "gingham"
+  | "dots"
+  | "waves"
+  | "stripes"
+  | "checker"
+  | "confetti"
+  | "moons"
+  | "bows"
+  | "sunbursts";
+const stripPatternIds: ThemePattern[] = [
+  "hearts", "sparkles", "flowers", "gingham", "dots", "waves",
+  "stripes", "checker", "confetti", "moons", "bows", "sunbursts",
+];
 
 type Member = {
   id: string;
@@ -52,6 +69,20 @@ const themes: Theme[] = [
   { name: "Peach", background: "#f2dfd8", accent: "#c56f58", paper: "#fff5ef" },
   { name: "Blue hour", background: "#dce7ef", accent: "#527caa", paper: "#f4f8fc" },
 ];
+const stripPatterns: { pattern: ThemePattern; label: string; audience: BoothMode }[] = [
+  { pattern: "hearts", label: "Hearts", audience: "duo" },
+  { pattern: "sparkles", label: "Stardust", audience: "duo" },
+  { pattern: "gingham", label: "Picnic", audience: "duo" },
+  { pattern: "waves", label: "Sweet waves", audience: "duo" },
+  { pattern: "bows", label: "Little bows", audience: "duo" },
+  { pattern: "sunbursts", label: "Sunshine", audience: "duo" },
+  { pattern: "flowers", label: "Wildflowers", audience: "solo" },
+  { pattern: "dots", label: "Polka dots", audience: "solo" },
+  { pattern: "confetti", label: "Confetti", audience: "solo" },
+  { pattern: "moons", label: "Moon phases", audience: "solo" },
+  { pattern: "checker", label: "Checkerboard", audience: "solo" },
+  { pattern: "stripes", label: "Stripes", audience: "solo" },
+];
 
 const photoFormats: { id: PhotoFormat; label: string; ratio: number; ratioLabel: string; aspectRatio: string }[] = [
   { id: "square", label: "Square", ratio: 1, ratioLabel: "1:1", aspectRatio: "1 / 1" },
@@ -88,6 +119,32 @@ const stripLabels: { id: StripLabel; label: string; text: string }[] = [
 const PHOTO_LIMIT = 4;
 const CAMERA_REQUEST_TIMEOUT_MS = 12_000;
 
+function stripPatternImage(pattern: ThemePattern, accent: string) {
+  const patternShapes: Record<ThemePattern, string> = {
+    hearts: '<path d="M23 22c-8-7-18 5 0 18 18-13 8-25 0-18zm40 32c-6-5-14 4 0 14 14-10 6-19 0-14z" fill="ACCENT"/>',
+    sparkles: '<path d="m21 8 4 12 12 4-12 4-4 12-4-12-12-4 12-4zm43 34 3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="ACCENT"/><circle cx="55" cy="17" r="3" fill="ACCENT"/>',
+    flowers: '<g fill="ACCENT"><circle cx="22" cy="21" r="5"/><circle cx="30" cy="21" r="5"/><circle cx="26" cy="14" r="5"/><circle cx="26" cy="28" r="5"/><circle cx="26" cy="21" r="3" fill="BG"/><circle cx="62" cy="59" r="4"/><circle cx="69" cy="59" r="4"/><circle cx="65.5" cy="53" r="4"/><circle cx="65.5" cy="65" r="4"/></g>',
+    gingham: '<path d="M0 0h21v21H0zm42 42h21v21H42z" fill="ACCENT"/><path d="M21 0h21v84H21zM63 0h21v84H63zM0 21h84v21H0zM0 63h84v21H0z" fill="ACCENT" opacity=".5"/>',
+    dots: '<circle cx="14" cy="14" r="3" fill="ACCENT"/><circle cx="56" cy="14" r="3" fill="ACCENT"/><circle cx="35" cy="35" r="3" fill="ACCENT"/><circle cx="14" cy="56" r="3" fill="ACCENT"/><circle cx="56" cy="56" r="3" fill="ACCENT"/>',
+    waves: '<path d="M-10 22c14-14 28 14 42 0s28 14 42 0 28 14 42 0M-10 62c14-14 28 14 42 0s28 14 42 0 28 14 42 0" fill="none" stroke="ACCENT" stroke-width="3"/>',
+    stripes: '<path d="M-20 20 20-20M-10 52 52-10M22 84 84 22M54 104 104 54" fill="none" stroke="ACCENT" stroke-width="5"/>',
+    checker: '<path d="M0 0h21v21H0zm42 0h21v21H42zM21 21h21v21H21zm42 0h21v21H63zM0 42h21v21H0zm42 0h21v21H42zM21 63h21v21H21zm42 0h21v21H63z" fill="ACCENT"/>',
+    confetti: '<path d="m15 12 5 2-4 10-5-2zm40 10 8-4 4 7-8 4zM29 55l3-9 7 2-3 9z" fill="ACCENT"/><circle cx="65" cy="62" r="4" fill="ACCENT"/><circle cx="18" cy="65" r="3" fill="ACCENT"/>',
+    moons: '<path d="M29 11a18 18 0 1 0 18 29A20 20 0 0 1 29 11zm32 34a10 10 0 1 0 10 16 11 11 0 0 1-10-16z" fill="ACCENT"/><circle cx="58" cy="16" r="2.5" fill="ACCENT"/>',
+    bows: '<path d="M14 22 31 13v18zm34-9 17 9-17 9z" fill="ACCENT"/><circle cx="39" cy="22" r="5" fill="ACCENT"/><path d="m51 61 12-7-2 13zm-24-7 12 7-10 6z" fill="ACCENT"/><circle cx="45" cy="61" r="4" fill="ACCENT"/>',
+    sunbursts: '<g fill="none" stroke="ACCENT" stroke-width="3"><circle cx="22" cy="22" r="7"/><path d="M22 8v-6m0 40v-6M8 22H2m40 0h-6m-24-4-5-5m30 30-5-5m0-20 5-5M7 37l5-5"/><circle cx="64" cy="63" r="6"/><path d="M64 50v-5m0 36v-5M51 63h-5m36 0h-5"/></g>',
+  };
+  const shapes = patternShapes[pattern]
+    .split("ACCENT").join(accent)
+    .split("BG").join("#ffffff");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84" viewBox="0 0 84 84"><g opacity=".26">${shapes}</g></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function isThemePattern(value: unknown): value is ThemePattern {
+  return typeof value === "string" && stripPatternIds.some((pattern) => pattern === value);
+}
+
 function getStripDimensions(layoutId: StripLayout, aspectRatio: number) {
   const layout = stripLayouts.find((item) => item.id === layoutId) ?? stripLayouts[0];
   const canvasWidth = layout.canvasWidth ?? Math.ceil(
@@ -111,6 +168,7 @@ async function createPhotostrip(
   photos: Photo[],
   background: string,
   accent: string,
+  pattern: ThemePattern,
   layoutId: StripLayout,
   photoAspectRatio: number,
   label: string,
@@ -123,6 +181,14 @@ async function createPhotostrip(
   if (!context) throw new Error("This browser could not create the photo strip.");
 
   context.fillStyle = background;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  const patternImage = new Image();
+  patternImage.src = stripPatternImage(pattern, accent);
+  await patternImage.decode();
+  const canvasPattern = context.createPattern(patternImage, "repeat");
+  if (!canvasPattern) throw new Error("The photo-strip pattern could not be rendered.");
+  context.fillStyle = canvasPattern;
   context.fillRect(0, 0, canvas.width, canvas.height);
 
   const ink = readableInk(background);
@@ -262,6 +328,8 @@ function createMemberId() {
 export default function App() {
   const [theme, setTheme] = useState<Theme>(themes[0]);
   const [stripPaper, setStripPaper] = useState(themes[0].paper);
+  const [stripAccent, setStripAccent] = useState(themes[0].accent);
+  const [stripPattern, setStripPattern] = useState<ThemePattern>("sparkles");
   const [hasStarted, setHasStarted] = useState(() => new URLSearchParams(window.location.search).has("room"));
   const [showWelcomeModeDialog, setShowWelcomeModeDialog] = useState(false);
   const [localMemberId] = useState(createMemberId);
@@ -316,6 +384,7 @@ export default function App() {
 
   const selectedPhotoFormat = photoFormats.find((format) => format.id === photoFormat) ?? photoFormats[0];
   const selectedStripLayout = stripLayouts.find((layout) => layout.id === stripLayout) ?? stripLayouts[0];
+  const availableStripPatterns = stripPatterns.filter((preset) => preset.audience === boothMode);
   const stripTitle =
     stripLabel === "custom"
       ? customStripLabel.trim()
@@ -351,6 +420,8 @@ export default function App() {
           photoFormat?: string;
           stripLabel?: string;
           customStripLabel?: string;
+          stripPattern?: string;
+          stripAccent?: string;
         };
         if (message.type === "strip-paper" && typeof message.color === "string" && /^#[\da-f]{6}$/i.test(message.color)) {
           setStripPaper(message.color);
@@ -366,7 +437,10 @@ export default function App() {
             typeof message.color !== "string" ||
             !/^#[\da-f]{6}$/i.test(message.color) ||
             typeof message.customStripLabel !== "string" ||
-            message.customStripLabel.length > 40
+            message.customStripLabel.length > 40 ||
+            typeof message.stripAccent !== "string" ||
+            !/^#[\da-f]{6}$/i.test(message.stripAccent) ||
+            !isThemePattern(message.stripPattern)
           ) {
             setConnectionError("Your friend sent invalid photo-strip settings.");
             return;
@@ -376,6 +450,8 @@ export default function App() {
           setStripLabel(receivedLabel.id);
           setCustomStripLabel(message.customStripLabel);
           setStripPaper(message.color);
+          setStripAccent(message.stripAccent);
+          setStripPattern(message.stripPattern);
         }
         if (message.type === "photo-start") {
           if (!Number.isInteger(message.total) || !message.total || message.total > 256) {
@@ -625,6 +701,8 @@ export default function App() {
 
     stopCamera();
     setBoothMode(mode);
+    const modePattern = stripPatterns.find((preset) => preset.audience === mode);
+    if (modePattern) setStripPattern(modePattern.pattern);
     setConnectionError("");
     setCameraError("");
     setRoomCode("");
@@ -644,6 +722,8 @@ export default function App() {
 
   function startBooth(mode: BoothMode) {
     setBoothMode(mode);
+    const modePattern = stripPatterns.find((preset) => preset.audience === mode);
+    if (modePattern) setStripPattern(modePattern.pattern);
     setConnectionStatus("idle");
     setConnectionError("");
     setCameraError("");
@@ -863,12 +943,14 @@ export default function App() {
           photoFormat,
           stripLabel,
           customStripLabel,
+          stripAccent,
+          stripPattern,
         }));
       } catch {
         setConnectionError("The photo-strip settings could not be shared with your friend.");
       }
     }
-  }, [connectionStatus, customStripLabel, photoFormat, roomRole, stripLabel, stripLayout, stripPaper]);
+  }, [connectionStatus, customStripLabel, photoFormat, roomRole, stripAccent, stripLabel, stripLayout, stripPaper, stripPattern]);
 
   useEffect(() => {
     if (!showStripEditor) return;
@@ -920,7 +1002,8 @@ export default function App() {
       void createPhotostrip(
         photos,
         stripPaper,
-        theme.accent,
+        stripAccent,
+        stripPattern,
         stripLayout,
         stripPhotoAspectRatio,
         stripTitle,
@@ -948,7 +1031,7 @@ export default function App() {
       window.clearTimeout(generationTimeout);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
-  }, [photos, stripPhotoAspectRatio, stripLayout, stripPaper, stripTitle, theme.accent]);
+  }, [photos, stripAccent, stripPattern, stripPhotoAspectRatio, stripLayout, stripPaper, stripTitle]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -1521,6 +1604,7 @@ export default function App() {
                     onClick={() => {
                       setTheme(preset);
                       setStripPaper(preset.paper);
+                      setStripAccent(preset.accent);
                     }}
                   >
                     <span className="theme-swatch" style={{ backgroundColor: preset.background }}>
@@ -1550,9 +1634,10 @@ export default function App() {
                     type="color"
                     aria-label="Choose booth accent color"
                     value={theme.accent}
-                    onChange={(event) =>
-                      setTheme((current) => ({ ...current, name: "Custom", accent: event.target.value }))
-                    }
+                    onChange={(event) => {
+                      setTheme((current) => ({ ...current, name: "Custom", accent: event.target.value }));
+                      setStripAccent(event.target.value);
+                    }}
                   />
                 </label>
               </div>
@@ -1850,6 +1935,44 @@ export default function App() {
                           onChange={(event) => {
                             setStripPaper(event.target.value);
                             showToast("Custom photostrip paper color updated.");
+                          }}
+                        />
+                      </label>
+
+                      <p className="editor-label">Choose a {boothMode === "solo" ? "solo" : "couples"} pattern</p>
+                      <div className="strip-pattern-options" role="group" aria-label="Choose photostrip pattern">
+                        {availableStripPatterns.map((preset) => (
+                          <button
+                            className={`strip-pattern-option ${stripPattern === preset.pattern ? "strip-pattern-selected" : ""}`}
+                            type="button"
+                            key={preset.pattern}
+                            aria-pressed={stripPattern === preset.pattern}
+                            onClick={() => {
+                              setStripPattern(preset.pattern);
+                              showToast(`${preset.label} photostrip pattern selected.`);
+                            }}
+                          >
+                            <span
+                              className="strip-pattern-swatch"
+                              style={{
+                                backgroundColor: stripPaper,
+                                backgroundImage: `url("${stripPatternImage(preset.pattern, stripAccent)}")`,
+                              }}
+                              aria-hidden="true"
+                            />
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="paper-custom-picker">
+                        <span>Pattern &amp; strip accent color</span>
+                        <input
+                          type="color"
+                          aria-label="Choose photostrip pattern and accent color"
+                          value={stripAccent}
+                          onChange={(event) => {
+                            setStripAccent(event.target.value);
+                            showToast("Photostrip pattern color updated.");
                           }}
                         />
                       </label>
