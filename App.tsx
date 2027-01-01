@@ -530,7 +530,7 @@ export default function App() {
     incomingTransferRef.current = null;
     photoSendQueueRef.current = Promise.resolve();
 
-    const socketUrl = new URL("/signal", window.location.href);
+    const socketUrl = new URL("/api/signal", window.location.href);
     socketUrl.protocol = socketUrl.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(socketUrl);
     websocketRef.current = socket;

@@ -37,7 +37,7 @@ export function attachSignalingServer(httpServer) {
       return;
     }
 
-    if (pathname !== "/signal") return;
+    if (pathname !== "/api/signal") return;
 
     const origin = request.headers.origin;
     const host = request.headers.host;
