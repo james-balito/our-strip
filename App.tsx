@@ -151,11 +151,31 @@ function readableInk(hex: string) {
   return luminance > 0.42 ? "#282538" : "#fbf7f2";
 }
 
-function cameraAccessError(error: unknown) {
+function cameraPermissionError(origin: string) {
+  return `Camera permission is blocked for ${origin}. Open this site's settings from the icon beside the address bar, set Camera to Allow, then reload. Browser-wide camera access is separate from this site permission.`;
+}
+
+async function queryCameraPermission() {
+  if (!navigator.permissions?.query) return null;
+
+  try {
+    return await navigator.permissions.query({ name: "camera" as PermissionName });
+  } catch (error) {
+    if (
+      error instanceof TypeError ||
+      (error instanceof DOMException && error.name === "NotSupportedError")
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function cameraAccessError(error: unknown, origin: string) {
   if (!(error instanceof Error)) return "Camera access was denied or failed.";
 
   if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
-    return "Camera is blocked. In Chrome or Edge, open the site controls beside the address bar, set Camera to Allow, then reload this page.";
+    return cameraPermissionError(origin);
   }
   if (error.name === "NotFoundError") {
     return "No camera was found. Connect or enable a camera, then try again.";
@@ -768,12 +788,17 @@ export default function App() {
       cameraRequestIdRef.current += 1;
       cameraRequestInProgressRef.current = false;
       setCameraOpening(false);
-      setCameraError(
-        "The browser did not finish the camera request. In Chrome or Edge, open the site controls beside the address bar, set Camera to Allow, then try again.",
-      );
+      setCameraError(cameraPermissionError(window.location.origin));
     }, CAMERA_REQUEST_TIMEOUT_MS);
 
     try {
+      const permission = await queryCameraPermission();
+      if (cameraRequestIdRef.current !== requestId) return;
+      if (permission?.state === "denied") {
+        setCameraError(cameraPermissionError(window.location.origin));
+        return;
+      }
+
       const nextStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "user" } },
         audio: false,
@@ -793,7 +818,7 @@ export default function App() {
       setStream(nextStream);
     } catch (error) {
       if (cameraRequestIdRef.current === requestId) {
-        setCameraError(cameraAccessError(error));
+        setCameraError(cameraAccessError(error, window.location.origin));
       }
     } finally {
       window.clearTimeout(requestTimeout);
