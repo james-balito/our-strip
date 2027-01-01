@@ -530,8 +530,30 @@ export default function App() {
     incomingTransferRef.current = null;
     photoSendQueueRef.current = Promise.resolve();
 
-    const socketUrl = new URL("/api/signal", window.location.href);
-    socketUrl.protocol = socketUrl.protocol === "https:" ? "wss:" : "ws:";
+    const signalAddress = import.meta.env.VITE_SIGNAL_URL;
+    if (!signalAddress && window.location.hostname.endsWith(".vercel.app")) {
+      setConnectionStatus("error");
+      setConnectionError(
+        "This Vercel site needs a shared signaling server. Configure VITE_SIGNAL_URL with your WebSocket server URL, then redeploy.",
+      );
+      return;
+    }
+
+    let socketUrl: URL;
+    try {
+      socketUrl = new URL(signalAddress || "/api/signal", window.location.href);
+    } catch {
+      setConnectionStatus("error");
+      setConnectionError("The photo-booth signaling server URL is invalid.");
+      return;
+    }
+    if (socketUrl.protocol === "https:") socketUrl.protocol = "wss:";
+    if (socketUrl.protocol === "http:") socketUrl.protocol = "ws:";
+    if (socketUrl.protocol !== "wss:" && socketUrl.protocol !== "ws:") {
+      setConnectionStatus("error");
+      setConnectionError("The photo-booth signaling server URL must use WebSocket (ws or wss).");
+      return;
+    }
     const socket = new WebSocket(socketUrl);
     websocketRef.current = socket;
 
@@ -602,7 +624,9 @@ export default function App() {
     });
     socket.addEventListener("error", () => {
       setConnectionStatus("error");
-      setConnectionError("Could not reach the photo-booth server. Try again in a moment.");
+      setConnectionError(
+        `Could not reach the photo-booth server at ${socketUrl.host}. Check the signaling service URL and confirm that its server is running.`,
+      );
     });
     socket.addEventListener("close", () => {
       if (websocketRef.current === socket && roleRef.current) {

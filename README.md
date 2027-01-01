@@ -17,9 +17,11 @@ Camera access requires a secure browser context: `localhost` is allowed for loca
 
 If live camera access is blocked, the booth host can select **Use device camera or choose a photo** and capture or select one image per frame. Phones may open their native camera; desktop browsers usually open a file picker. The selected still photos are shared with the guest and used to build the strip, but this fallback does not provide a live preview.
 
-## Vercel signaling
+## Production signaling with Vercel
 
-Vercel serves the static frontend and the `/api/signal` WebSocket function used for invite rooms. Vercel may run function instances independently, while the current signaling room registry is held in memory; for reliable rooms across multiple instances, use a shared signaling service or shared datastore. The Node server used by the Render Blueprint serves the same WebSocket path.
+Vercel hosts the frontend, but its serverless instances do not share the in-memory room registry. Deploy the Node service from the included Render Blueprint to provide one shared `/api/signal` WebSocket server. The Blueprint allows the production Vercel origin with `ALLOWED_ORIGINS`.
+
+After the Render service is live, add `VITE_SIGNAL_URL` to the Vercel project's Production environment variables, using `wss://<your-render-service>.onrender.com/api/signal`, then redeploy Vercel. Use the actual hostname Render assigns. The frontend and signaling server must both use HTTPS/WSS.
 
 ## Run the production server
 
@@ -28,7 +30,7 @@ npm run build
 npm start
 ```
 
-The Node server serves `dist/` and the WebSocket signaling endpoint from the same origin. Set `PORT` if your host supplies a port. Deploy behind HTTPS, preserve WebSocket upgrades to `/signal`, and use a single server instance: active rooms are held in memory and end when both guests disconnect or the server restarts.
+The Node server serves `dist/` and the WebSocket signaling endpoint from the same origin. Set `PORT` if your host supplies a port. Deploy behind HTTPS, preserve WebSocket upgrades to `/api/signal`, and use a single server instance: active rooms are held in memory and end when both guests disconnect or the server restarts.
 
 The server uses a public STUN server by default. For networks that block direct WebRTC connections, configure a TURN relay backed by coturn's shared-secret authentication:
 

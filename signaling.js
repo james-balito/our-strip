@@ -27,6 +27,12 @@ function createIceServers(memberId) {
 export function attachSignalingServer(httpServer) {
   const websocketServer = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   const rooms = new Map();
+  const allowedOrigins = new Set(
+    (process.env.ALLOWED_ORIGINS ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
+  );
 
   httpServer.on("upgrade", (request, socket, head) => {
     let pathname;
@@ -47,7 +53,7 @@ export function attachSignalingServer(httpServer) {
     } catch {
       originHost = "";
     }
-    if (!originHost || !host || originHost !== host) {
+    if (!originHost || !host || (originHost !== host && !allowedOrigins.has(origin))) {
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
       return;
