@@ -37,6 +37,7 @@ type RoomMessage =
   | { type: "error"; message: string };
 
 type ConnectionStatus = "idle" | "connecting" | "waiting" | "paired" | "disconnected" | "error";
+type BoothMode = "solo" | "duo";
 type SignalPayload =
   | { type: "description"; description: RTCSessionDescriptionInit }
   | { type: "candidate"; candidate: RTCIceCandidateInit }
@@ -209,6 +210,7 @@ export default function App() {
   const [memberId, setMemberId] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [roomRole, setRoomRole] = useState<"host" | "guest" | null>(null);
+  const [boothMode, setBoothMode] = useState<BoothMode>("duo");
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("idle");
   const [connectionError, setConnectionError] = useState("");
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -499,6 +501,31 @@ export default function App() {
     };
   }
 
+  function chooseBoothMode(mode: BoothMode) {
+    const modeLocked =
+      photosRef.current.length > 0 ||
+      connectionStatus === "connecting" ||
+      (boothMode === "duo" && roomRole !== null);
+    if (mode === boothMode || modeLocked) return;
+
+    stopCamera();
+    setBoothMode(mode);
+    setConnectionError("");
+    setCameraError("");
+    setRoomCode("");
+    setMembers([]);
+    setRemoteStream(null);
+
+    if (mode === "solo") {
+      roleRef.current = "host";
+      setRoomRole("host");
+    } else {
+      roleRef.current = null;
+      setRoomRole(null);
+    }
+    setConnectionStatus("idle");
+  }
+
   function connectToRoom(value: string) {
     const normalizedCode = value.trim().toUpperCase();
     if (!/^PB-[A-Z0-9]{32}$/.test(normalizedCode)) {
@@ -514,6 +541,7 @@ export default function App() {
     websocketRef.current?.close();
     roleRef.current = null;
     setRoomRole(null);
+    setBoothMode("duo");
     setRemoteStream(null);
     setRoomCode("");
     setMemberId("");
@@ -899,14 +927,14 @@ export default function App() {
     photosRef.current = nextPhotos;
     setPhotos(nextPhotos);
     const connection = peerConnectionRef.current;
-    if (connection) {
+    if (connection && roomRole === "host") {
       sendPhotoToFriend(connection, blob);
-    } else {
+    } else if (boothMode === "duo" && roomRole === "host") {
       pendingPhotosRef.current.push(blob);
     }
     setFlash(true);
     window.setTimeout(() => setFlash(false), 180);
-  }, [roomRole]);
+  }, [boothMode, roomRole]);
 
   function captureFromDevice(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
@@ -940,24 +968,40 @@ export default function App() {
     const partnerIsLive = Boolean(
       remoteStream && partnerVideo && partnerVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
     );
-    const photoWidth = video.videoWidth;
-    canvas.width = photoWidth * (partnerIsLive ? 2 : 1) + (partnerIsLive ? 10 : 0);
-    canvas.height = video.videoHeight;
+    const squareSize = partnerIsLive && partnerVideo
+      ? Math.min(video.videoWidth, video.videoHeight, partnerVideo.videoWidth, partnerVideo.videoHeight)
+      : Math.min(video.videoWidth, video.videoHeight);
+    const photoGap = partnerIsLive ? 10 : 0;
+    canvas.width = squareSize * (partnerIsLive ? 2 : 1) + photoGap;
+    canvas.height = squareSize;
     const context = canvas.getContext("2d");
     if (!context || canvas.width === 0 || canvas.height === 0) {
       setCameraError("The camera frame could not be captured. Please try again.");
       return;
     }
 
-    const drawMirroredVideo = (source: HTMLVideoElement, x: number, width: number) => {
+    const drawMirroredVideo = (source: HTMLVideoElement, x: number) => {
+      const sourceSize = Math.min(source.videoWidth, source.videoHeight);
+      const sourceX = (source.videoWidth - sourceSize) / 2;
+      const sourceY = (source.videoHeight - sourceSize) / 2;
       context.save();
-      context.translate(x + width, 0);
+      context.translate(x + squareSize, 0);
       context.scale(-1, 1);
-      context.drawImage(source, 0, 0, width, canvas.height);
+      context.drawImage(
+        source,
+        sourceX,
+        sourceY,
+        sourceSize,
+        sourceSize,
+        0,
+        0,
+        squareSize,
+        squareSize,
+      );
       context.restore();
     };
-    drawMirroredVideo(video, 0, photoWidth);
-    if (partnerIsLive && partnerVideo) drawMirroredVideo(partnerVideo, photoWidth + 10, photoWidth);
+    drawMirroredVideo(video, 0);
+    if (partnerIsLive && partnerVideo) drawMirroredVideo(partnerVideo, squareSize + photoGap);
     canvas.toBlob(
       (blob) => {
         if (!blob) {
@@ -1014,6 +1058,7 @@ export default function App() {
     roleRef.current = null;
     setRemoteStream(null);
     setRoomRole(null);
+    setBoothMode("duo");
     setRoomCode("");
     setMembers([]);
     setConnectionStatus("idle");
@@ -1022,6 +1067,11 @@ export default function App() {
     setHasStarted(false);
     window.history.replaceState(null, "", window.location.pathname);
   }
+
+  const boothModeLocked =
+    photos.length > 0 ||
+    connectionStatus === "connecting" ||
+    (boothMode === "duo" && roomRole !== null);
 
   if (!hasStarted) {
     return (
@@ -1098,9 +1148,9 @@ export default function App() {
         </a>
         <div className="topbar-meta">
           <span className="live-dot" />
-          <span>YOUR PRIVATE BOOTH</span>
+          <span>{boothMode === "solo" ? "YOUR SOLO BOOTH" : "YOUR PRIVATE BOOTH"}</span>
           <span className="topbar-divider" />
-          <span className="room-code">{roomCode || "CREATE A ROOM"}</span>
+          <span className="room-code">{boothMode === "solo" ? "SOLO MODE" : roomCode || "CREATE A ROOM"}</span>
         </div>
         <button className="avatar-button" type="button" aria-label="Current booth">
           <span>F</span>
@@ -1119,8 +1169,8 @@ export default function App() {
           <div className="session-pill">
             <span className="session-icon" aria-hidden="true">✳</span>
             <span>
-              <strong>Just for you two</strong>
-              <small>Up to 2 people in this booth</small>
+              <strong>{boothMode === "solo" ? "Solo booth" : "Just for you two"}</strong>
+              <small>{boothMode === "solo" ? "Your own four-frame photo strip" : "Up to 2 people in this booth"}</small>
             </span>
           </div>
         </section>
@@ -1130,80 +1180,105 @@ export default function App() {
             <section className="panel-section members-section">
               <div className="section-heading">
                 <div>
-                  <p className="eyebrow">YOUR PRIVATE BOOTH</p>
-                  <h2>Invite a friend</h2>
+                  <p className="eyebrow">{boothMode === "solo" ? "YOUR SOLO BOOTH" : "YOUR PRIVATE BOOTH"}</p>
+                  <h2>{boothMode === "solo" ? "Take photos solo" : "Invite a friend"}</h2>
                 </div>
-                <span className="count-badge">{members.length}/2</span>
+                {boothMode === "duo" && <span className="count-badge">{members.length}/2</span>}
               </div>
 
-              <div className="member-list">
-                {[0, 1].map((slot) => {
-                  const member = members[slot];
-                  return (
-                    <div className={`member-card ${member ? "member-active" : "member-empty"}`} key={slot}>
-                      <span className="member-avatar" aria-hidden="true">
-                        {member ? member.id.slice(0, 1).toUpperCase() : <span className="plus-mark">+</span>}
-                      </span>
-                      <span className="member-details">
-                        <strong>{member ? member.id : slot === 0 ? "Create a booth" : "Waiting for your friend"}</strong>
-                        <small>
-                          {member
-                            ? `${member.id === localMemberId ? "You" : "Friend"} · ${member.role === "host" ? "Host" : "Guest"}`
-                            : "Invite someone with a random ID"}
-                        </small>
-                      </span>
+              <div className="booth-mode-picker" role="group" aria-label="Choose solo or duo booth">
+                {(["solo", "duo"] as const).map((mode) => (
+                  <button
+                    className={`booth-mode-option ${boothMode === mode ? "booth-mode-selected" : ""}`}
+                    type="button"
+                    aria-pressed={boothMode === mode}
+                    disabled={boothModeLocked && boothMode !== mode}
+                    key={mode}
+                    onClick={() => chooseBoothMode(mode)}
+                  >
+                    <strong>{mode === "solo" ? "Solo" : "Duo"}</strong>
+                    <small>{mode === "solo" ? "Just me" : "Invite a friend"}</small>
+                  </button>
+                ))}
+              </div>
+
+              {boothMode === "duo" ? (
+                <>
+                  <div className="member-list">
+                    {[0, 1].map((slot) => {
+                      const member = members[slot];
+                      return (
+                        <div className={`member-card ${member ? "member-active" : "member-empty"}`} key={slot}>
+                          <span className="member-avatar" aria-hidden="true">
+                            {member ? member.id.slice(0, 1).toUpperCase() : <span className="plus-mark">+</span>}
+                          </span>
+                          <span className="member-details">
+                            <strong>{member ? member.id : slot === 0 ? "Create a booth" : "Waiting for your friend"}</strong>
+                            <small>
+                              {member
+                                ? `${member.id === localMemberId ? "You" : "Friend"} · ${member.role === "host" ? "Host" : "Guest"}`
+                                : "Invite someone with a random ID"}
+                            </small>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <form className="join-form" onSubmit={joinWithId}>
+                    <label htmlFor="member-id">Join with an invite ID</label>
+                    <div className="input-wrap">
+                      <input
+                        id="member-id"
+                        value={memberId}
+                        onChange={(event) => setMemberId(event.target.value)}
+                        placeholder="Paste your invite ID"
+                        maxLength={36}
+                        disabled={connectionStatus === "connecting"}
+                      />
+                      <button type="submit" disabled={!memberId.trim() || connectionStatus === "connecting"} aria-label="Join booth with ID">
+                        ↗
+                      </button>
                     </div>
-                  );
-                })}
-              </div>
-
-              <form className="join-form" onSubmit={joinWithId}>
-                <label htmlFor="member-id">Join with an invite ID</label>
-                <div className="input-wrap">
-                  <input
-                    id="member-id"
-                    value={memberId}
-                    onChange={(event) => setMemberId(event.target.value)}
-                    placeholder="Paste your invite ID"
-                    maxLength={36}
-                    disabled={connectionStatus === "connecting"}
-                  />
-                  <button type="submit" disabled={!memberId.trim() || connectionStatus === "connecting"} aria-label="Join booth with ID">
-                    ↗
+                  </form>
+                  <button
+                    className="random-button"
+                    type="button"
+                    onClick={createInviteRoom}
+                    disabled={connectionStatus === "connecting" || connectionStatus === "paired"}
+                  >
+                    <span aria-hidden="true">✦</span>
+                    Generate a random invite ID
                   </button>
-                </div>
-              </form>
-              <button
-                className="random-button"
-                type="button"
-                onClick={createInviteRoom}
-                disabled={connectionStatus === "connecting" || connectionStatus === "paired"}
-              >
-                <span aria-hidden="true">✦</span>
-                Generate a random invite ID
-              </button>
-              {roomCode && (
-                <div className="invite-card">
-                  <div className={`connection-dot connection-${connectionStatus}`} />
-                  <span className="connection-label">
-                    {connectionStatus === "paired"
-                      ? "Your friend is here"
-                      : connectionStatus === "waiting"
-                        ? "Waiting for your friend"
-                        : connectionStatus === "connecting"
-                          ? "Connecting your cameras"
-                          : connectionStatus === "disconnected"
-                            ? "Connection ended"
-                            : "Invite ready"}
-                  </span>
-                  <strong className="invite-code">{roomCode}</strong>
-                  <button className="copy-invite-button" type="button" onClick={() => void copyInviteLink()}>
-                    {inviteCopied ? "Link copied!" : "Copy invite link"}
-                  </button>
+                  {roomCode && (
+                    <div className="invite-card">
+                      <div className={`connection-dot connection-${connectionStatus}`} />
+                      <span className="connection-label">
+                        {connectionStatus === "paired"
+                          ? "Your friend is here"
+                          : connectionStatus === "waiting"
+                            ? "Waiting for your friend"
+                            : connectionStatus === "connecting"
+                              ? "Connecting your cameras"
+                              : connectionStatus === "disconnected"
+                                ? "Connection ended"
+                                : "Invite ready"}
+                      </span>
+                      <strong className="invite-code">{roomCode}</strong>
+                      <button className="copy-invite-button" type="button" onClick={() => void copyInviteLink()}>
+                        {inviteCopied ? "Link copied!" : "Copy invite link"}
+                      </button>
+                    </div>
+                  )}
+                  {connectionError && <p className="member-error" role="alert">{connectionError}</p>}
+                  <p className="privacy-note">Share this random invite ID or link. Both cameras connect peer-to-peer.</p>
+                </>
+              ) : (
+                <div className="solo-mode-note" role="status">
+                  <strong>Solo photo booth</strong>
+                  <span>Turn on your camera and capture four square frames. No invite is needed.</span>
                 </div>
               )}
-              {connectionError && <p className="member-error" role="alert">{connectionError}</p>}
-              <p className="privacy-note">Share this random invite ID or link. Both cameras connect peer-to-peer.</p>
             </section>
 
             <section className="panel-section theme-section">
@@ -1270,18 +1345,24 @@ export default function App() {
                 <span className="camera-icon" aria-hidden="true">◎</span>
                 <span>
                   <strong>The photo room</strong>
-                  <small>Camera preview</small>
+                  <small>{boothMode === "solo" ? "1:1 solo preview" : "1:1 camera previews"}</small>
                 </span>
               </div>
               <span className="photo-count">{photos.length}/{PHOTO_LIMIT} FRAMES</span>
             </div>
 
-            <div className={`camera-stage ${stream || remoteStream ? "camera-live" : ""} ${flash ? "camera-flash" : ""}`}>
+            <div className={`camera-stage camera-stage-${boothMode} ${stream || remoteStream ? "camera-live" : ""} ${flash ? "camera-flash" : ""}`}>
               {stream || remoteStream ? (
                 <div className={`camera-feed-grid ${stream && remoteStream ? "camera-feed-paired" : ""}`}>
-                  {stream && <video ref={videoRef} autoPlay muted playsInline aria-label="Your live camera preview" />}
+                  {stream && (
+                    <div className="camera-feed-cell">
+                      <video ref={videoRef} autoPlay muted playsInline aria-label="Your live camera preview" />
+                    </div>
+                  )}
                   {remoteStream && (
-                    <video ref={partnerVideoRef} autoPlay muted playsInline aria-label="Your friend's live camera preview" />
+                    <div className="camera-feed-cell">
+                      <video ref={partnerVideoRef} autoPlay muted playsInline aria-label="Your friend's live camera preview" />
+                    </div>
                   )}
                 </div>
               ) : (

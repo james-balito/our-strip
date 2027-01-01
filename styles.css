@@ -556,6 +556,71 @@ h1 span {
   gap: 8px;
 }
 
+.booth-mode-picker {
+  margin-bottom: 14px;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--page);
+}
+
+.booth-mode-option {
+  min-width: 0;
+  padding: 8px 5px;
+  display: grid;
+  gap: 3px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  text-align: center;
+}
+
+.booth-mode-option strong {
+  color: inherit;
+  font-size: 10px;
+}
+
+.booth-mode-option small {
+  font-size: 8px;
+}
+
+.booth-mode-selected {
+  border-color: var(--line);
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink), transparent 94%);
+}
+
+.booth-mode-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.solo-mode-note {
+  margin-top: 14px;
+  padding: 12px;
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-raised);
+}
+
+.solo-mode-note strong {
+  font-size: 10px;
+}
+
+.solo-mode-note span {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
 .member-card {
   min-width: 0;
   min-height: 56px;
@@ -962,6 +1027,8 @@ h1 span {
   padding: 40px 18px 18px;
   display: grid;
   grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
   gap: 8px;
 }
 
@@ -969,14 +1036,24 @@ h1 span {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.camera-feed-cell {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 1;
+  place-self: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #171522;
+}
+
 .camera-feed-grid video {
   width: 100%;
   height: 100%;
   min-width: 0;
-  object-fit: contain;
+  object-fit: cover;
   transform: scaleX(-1);
-  border-radius: 8px;
-  background: #171522;
 }
 
 .camera-preview-status {
