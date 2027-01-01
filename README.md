@@ -1,6 +1,6 @@
 # OurStrip
 
-A two-person photobooth. The host creates a private invite ID, shares its link, and captures four frames. Both guests see the live camera feeds and shared photos; after frame four, the strip editor opens so the host can choose the paper color. The finished JPEG is 600 x 1800 pixels (a 2:6 photostrip ratio).
+A customizable photobooth with Solo and Duo modes. Duo guests connect with a private invite ID and share live camera feeds and captures. Choose square, portrait, or landscape photo framing, then customize the four-frame export with a classic vertical strip, a 2 x 2 grid, or a wide layout. Built-in and custom labels, paper colors, and action toasts are included; export dimensions adapt to the chosen layout and format.
 
 ## Run locally
 

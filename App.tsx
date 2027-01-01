@@ -38,6 +38,9 @@ type RoomMessage =
 
 type ConnectionStatus = "idle" | "connecting" | "waiting" | "paired" | "disconnected" | "error";
 type BoothMode = "solo" | "duo";
+type PhotoFormat = "square" | "portrait" | "landscape";
+type StripLayout = "classic" | "grid" | "wide";
+type StripLabel = "moment" | "best-day" | "just-us" | "good-times" | "custom" | "none";
 type SignalPayload =
   | { type: "description"; description: RTCSessionDescriptionInit }
   | { type: "candidate"; candidate: RTCIceCandidateInit }
@@ -50,13 +53,72 @@ const themes: Theme[] = [
   { name: "Blue hour", background: "#dce7ef", accent: "#527caa", paper: "#f4f8fc" },
 ];
 
+const photoFormats: { id: PhotoFormat; label: string; ratio: number; ratioLabel: string; aspectRatio: string }[] = [
+  { id: "square", label: "Square", ratio: 1, ratioLabel: "1:1", aspectRatio: "1 / 1" },
+  { id: "portrait", label: "Portrait", ratio: 4 / 5, ratioLabel: "4:5", aspectRatio: "4 / 5" },
+  { id: "landscape", label: "Landscape", ratio: 4 / 3, ratioLabel: "4:3", aspectRatio: "4 / 3" },
+];
+
+const stripLayouts: {
+  id: StripLayout;
+  label: string;
+  description: string;
+  canvasWidth: number | null;
+  margin: number;
+  top: number;
+  gap: number;
+  footer: number;
+  columns: number;
+  wideFrameHeight?: number;
+}[] = [
+  { id: "classic", label: "Classic", description: "Four frames in a tall keepsake strip", canvasWidth: 600, margin: 38, top: 184, gap: 22, footer: 180, columns: 1 },
+  { id: "grid", label: "2 × 2 grid", description: "A balanced square-grid collage", canvasWidth: 1200, margin: 64, top: 210, gap: 24, footer: 180, columns: 2 },
+  { id: "wide", label: "Wide strip", description: "All four moments side by side", canvasWidth: null, margin: 40, top: 180, gap: 20, footer: 170, columns: 4, wideFrameHeight: 360 },
+];
+
+const stripLabels: { id: StripLabel; label: string; text: string }[] = [
+  { id: "moment", label: "Our little moment", text: "Our little moment" },
+  { id: "best-day", label: "Best day ever", text: "Best day ever" },
+  { id: "just-us", label: "Just us", text: "Just us" },
+  { id: "good-times", label: "Good times", text: "Good times" },
+  { id: "custom", label: "Custom label", text: "" },
+  { id: "none", label: "No title", text: "" },
+];
+
 const PHOTO_LIMIT = 4;
 const CAMERA_REQUEST_TIMEOUT_MS = 12_000;
 
-async function createPhotostrip(photos: Photo[], background: string, accent: string) {
+function getStripDimensions(layoutId: StripLayout, aspectRatio: number) {
+  const layout = stripLayouts.find((item) => item.id === layoutId) ?? stripLayouts[0];
+  const canvasWidth = layout.canvasWidth ?? Math.ceil(
+    layout.margin * 2 +
+    layout.columns * (layout.wideFrameHeight ?? 360) * aspectRatio +
+    (layout.columns - 1) * layout.gap,
+  );
+  const frameWidth = layout.canvasWidth
+    ? (canvasWidth - layout.margin * 2 - (layout.columns - 1) * layout.gap) / layout.columns
+    : (layout.wideFrameHeight ?? 360) * aspectRatio;
+  const frameHeight = frameWidth / aspectRatio;
+  const rows = Math.ceil(PHOTO_LIMIT / layout.columns);
+  const canvasHeight = Math.ceil(
+    layout.top + rows * frameHeight + (rows - 1) * layout.gap + layout.footer,
+  );
+
+  return { layout, canvasWidth, canvasHeight, frameWidth, frameHeight };
+}
+
+async function createPhotostrip(
+  photos: Photo[],
+  background: string,
+  accent: string,
+  layoutId: StripLayout,
+  photoAspectRatio: number,
+  label: string,
+) {
+  const dimensions = getStripDimensions(layoutId, photoAspectRatio);
   const canvas = document.createElement("canvas");
-  canvas.width = 600;
-  canvas.height = 1800;
+  canvas.width = dimensions.canvasWidth;
+  canvas.height = dimensions.canvasHeight;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("This browser could not create the photo strip.");
 
@@ -65,70 +127,74 @@ async function createPhotostrip(photos: Photo[], background: string, accent: str
 
   const ink = readableInk(background);
   const muted = ink === "#282538" ? "#756b70" : "#c2b6c0";
+  const centerX = canvas.width / 2;
   context.fillStyle = accent;
   context.beginPath();
-  context.arc(300, 50, 5, 0, Math.PI * 2);
+  context.arc(centerX, 50, 5, 0, Math.PI * 2);
   context.fill();
   context.fillStyle = ink;
   context.textAlign = "center";
   context.font = "600 16px 'Cascadia Code', Consolas, monospace";
-  context.fillText("OURSTRIP  ·  PHOTO STRIP", 300, 87);
-  context.font = "700 32px 'Aptos Display', 'Segoe UI', sans-serif";
-  context.fillText("Our little moment", 300, 132);
+  context.fillText("OURSTRIP  ·  PHOTO STRIP", centerX, 87);
+  if (label) {
+    context.font = "700 32px 'Aptos Display', 'Segoe UI', sans-serif";
+    context.fillText(label, centerX, 132, canvas.width - 80);
+  }
   context.fillStyle = muted;
   context.font = "14px 'Cascadia Code', Consolas, monospace";
-  context.fillText("FOUR FRAMES, ONE GOOD MEMORY", 300, 160);
-
-  const frameX = 38;
-  const frameWidth = canvas.width - frameX * 2;
-  const frameHeight = 323;
-  const gap = 16;
-  const startY = 184;
+  context.fillText("FOUR FRAMES, ONE GOOD MEMORY", centerX, 160);
 
   for (const [index, photo] of photos.entries()) {
     const image = new Image();
     image.src = photo.url;
     await image.decode();
 
-    const y = startY + index * (frameHeight + gap);
+    const column = index % dimensions.layout.columns;
+    const row = Math.floor(index / dimensions.layout.columns);
+    const x = dimensions.layout.margin + column * (dimensions.frameWidth + dimensions.layout.gap);
+    const y = dimensions.layout.top + row * (dimensions.frameHeight + dimensions.layout.gap);
     context.save();
     context.beginPath();
-    context.roundRect(frameX, y, frameWidth, frameHeight, 9);
+    context.roundRect(x, y, dimensions.frameWidth, dimensions.frameHeight, 9);
     context.clip();
 
-    const scale = Math.max(frameWidth / image.width, frameHeight / image.height);
+    const scale = Math.max(dimensions.frameWidth / image.width, dimensions.frameHeight / image.height);
     const width = image.width * scale;
     const height = image.height * scale;
-    context.drawImage(image, frameX + (frameWidth - width) / 2, y + (frameHeight - height) / 2, width, height);
+    context.drawImage(image, x + (dimensions.frameWidth - width) / 2, y + (dimensions.frameHeight - height) / 2, width, height);
     context.restore();
 
     context.strokeStyle = `${ink}35`;
     context.lineWidth = 1;
     context.beginPath();
-    context.roundRect(frameX, y, frameWidth, frameHeight, 9);
+    context.roundRect(x, y, dimensions.frameWidth, dimensions.frameHeight, 9);
     context.stroke();
 
+    context.globalAlpha = 0.88;
+    context.fillStyle = background;
+    context.fillRect(x + 10, y + 10, 83, 24);
+    context.globalAlpha = 1;
+    context.fillStyle = ink;
     context.textAlign = "left";
-    context.fillStyle = muted;
-    context.font = "12px 'Cascadia Code', Consolas, monospace";
-    context.fillText(`FRAME 0${index + 1}`, frameX, y + frameHeight + 13);
+    context.font = "600 10px 'Cascadia Code', Consolas, monospace";
+    context.fillText(`FRAME 0${index + 1}`, x + 17, y + 26);
   }
 
-  const footerY = startY + PHOTO_LIMIT * (frameHeight + gap) - gap + 62;
+  const footerY = canvas.height - 96;
   context.fillStyle = accent;
-  context.fillRect(248, footerY - 15, 104, 2);
+  context.fillRect(centerX - 52, footerY - 15, 104, 2);
   context.fillStyle = ink;
   context.textAlign = "center";
   context.font = "600 15px 'Aptos Display', 'Segoe UI', sans-serif";
-  context.fillText("Thanks for making a little magic.", 300, footerY + 17);
+  context.fillText("Thanks for making a little magic.", centerX, footerY + 17);
   context.fillStyle = muted;
   context.font = "12px 'Cascadia Code', Consolas, monospace";
-  context.fillText(new Date().toLocaleDateString(), 300, footerY + 44);
+  context.fillText(new Date().toLocaleDateString(), centerX, footerY + 44);
   context.font = "10px 'Cascadia Code', Consolas, monospace";
-  context.fillText("2 x 6 RATIO  ·  600 x 1800 PX", 300, footerY + 66);
+  context.fillText(`${dimensions.canvasWidth} × ${dimensions.canvasHeight} PX`, centerX, footerY + 66);
   context.fillStyle = accent;
   context.beginPath();
-  context.arc(300, 1740, 4, 0, Math.PI * 2);
+  context.arc(centerX, canvas.height - 20, 4, 0, Math.PI * 2);
   context.fill();
 
   return new Promise<Blob>((resolve, reject) => {
@@ -205,12 +271,17 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(themes[0]);
   const [stripPaper, setStripPaper] = useState(themes[0].paper);
   const [hasStarted, setHasStarted] = useState(() => new URLSearchParams(window.location.search).has("room"));
+  const [showWelcomeModeDialog, setShowWelcomeModeDialog] = useState(false);
   const [localMemberId] = useState(createMemberId);
   const [members, setMembers] = useState<Member[]>([]);
   const [memberId, setMemberId] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [roomRole, setRoomRole] = useState<"host" | "guest" | null>(null);
   const [boothMode, setBoothMode] = useState<BoothMode>("duo");
+  const [photoFormat, setPhotoFormat] = useState<PhotoFormat>("square");
+  const [stripLayout, setStripLayout] = useState<StripLayout>("classic");
+  const [stripLabel, setStripLabel] = useState<StripLabel>("moment");
+  const [customStripLabel, setCustomStripLabel] = useState("");
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("idle");
   const [connectionError, setConnectionError] = useState("");
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -223,6 +294,7 @@ export default function App() {
   const [showStripEditor, setShowStripEditor] = useState(false);
   const [stripPreviewUrl, setStripPreviewUrl] = useState("");
   const [stripError, setStripError] = useState("");
+  const [toastMessage, setToastMessage] = useState("");
   const [flash, setFlash] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const partnerVideoRef = useRef<HTMLVideoElement>(null);
@@ -247,6 +319,17 @@ export default function App() {
   const localStreamAddedRef = useRef(false);
   const cameraRequestInProgressRef = useRef(false);
   const cameraRequestIdRef = useRef(0);
+  const toastTimeoutRef = useRef<number | undefined>(undefined);
+  const hasGeneratedStripRef = useRef(false);
+
+  const selectedPhotoFormat = photoFormats.find((format) => format.id === photoFormat) ?? photoFormats[0];
+  const selectedStripLayout = stripLayouts.find((layout) => layout.id === stripLayout) ?? stripLayouts[0];
+  const stripTitle =
+    stripLabel === "custom"
+      ? customStripLabel.trim()
+      : stripLabels.find((preset) => preset.id === stripLabel)?.text ?? "";
+  const stripPhotoAspectRatio = selectedPhotoFormat.ratio * (boothMode === "duo" ? 2 : 1);
+  const stripDimensions = getStripDimensions(stripLayout, stripPhotoAspectRatio);
 
   const themeStyle = {
     "--page": theme.background,
@@ -256,11 +339,50 @@ export default function App() {
     "--strip-ink": readableInk(stripPaper),
   } as CSSProperties;
 
+  function showToast(message: string) {
+    setToastMessage(message);
+    if (toastTimeoutRef.current !== undefined) window.clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setToastMessage("");
+      toastTimeoutRef.current = undefined;
+    }, 2800);
+  }
+
   function handlePeerData(data: string | ArrayBuffer | Blob) {
     if (typeof data === "string") {
       try {
-        const message = JSON.parse(data) as { type?: string; color?: string; total?: number };
+        const message = JSON.parse(data) as {
+          type?: string;
+          color?: string;
+          total?: number;
+          layout?: string;
+          photoFormat?: string;
+          stripLabel?: string;
+          customStripLabel?: string;
+        };
         if (message.type === "strip-paper" && typeof message.color === "string" && /^#[\da-f]{6}$/i.test(message.color)) {
+          setStripPaper(message.color);
+        }
+        if (message.type === "strip-settings") {
+          const receivedLayout = stripLayouts.find((layout) => layout.id === message.layout);
+          const receivedFormat = photoFormats.find((format) => format.id === message.photoFormat);
+          const receivedLabel = stripLabels.find((preset) => preset.id === message.stripLabel);
+          if (
+            !receivedLayout ||
+            !receivedFormat ||
+            !receivedLabel ||
+            typeof message.color !== "string" ||
+            !/^#[\da-f]{6}$/i.test(message.color) ||
+            typeof message.customStripLabel !== "string" ||
+            message.customStripLabel.length > 40
+          ) {
+            setConnectionError("Your friend sent invalid photo-strip settings.");
+            return;
+          }
+          setStripLayout(receivedLayout.id);
+          setPhotoFormat(receivedFormat.id);
+          setStripLabel(receivedLabel.id);
+          setCustomStripLabel(message.customStripLabel);
           setStripPaper(message.color);
         }
         if (message.type === "photo-start") {
@@ -294,6 +416,7 @@ export default function App() {
     const nextPhotos = [...photosRef.current, { id: createMemberId(), url, takenAt: new Date().toLocaleTimeString() }];
     photosRef.current = nextPhotos;
     setPhotos(nextPhotos);
+    showToast(`Frame ${nextPhotos.length} of ${PHOTO_LIMIT} received from your friend.`);
   }
 
   function sendSignal(partnerPeerId: string, signal: SignalPayload) {
@@ -524,6 +647,24 @@ export default function App() {
       setRoomRole(null);
     }
     setConnectionStatus("idle");
+    showToast(`${mode === "solo" ? "Solo" : "Duo"} booth selected.`);
+  }
+
+  function startBooth(mode: BoothMode) {
+    setBoothMode(mode);
+    setConnectionStatus("idle");
+    setConnectionError("");
+    setCameraError("");
+    if (mode === "solo") {
+      roleRef.current = "host";
+      setRoomRole("host");
+    } else {
+      roleRef.current = null;
+      setRoomRole(null);
+    }
+    setHasStarted(true);
+    setShowWelcomeModeDialog(false);
+    showToast(`${mode === "solo" ? "Solo" : "Duo"} booth ready.`);
   }
 
   function connectToRoom(value: string) {
@@ -723,32 +864,56 @@ export default function App() {
     if (roomRole === "host" && dataChannelRef.current?.readyState === "open") {
       try {
         dataChannelRef.current.send(JSON.stringify({ type: "strip-paper", color: stripPaper }));
+        dataChannelRef.current.send(JSON.stringify({
+          type: "strip-settings",
+          color: stripPaper,
+          layout: stripLayout,
+          photoFormat,
+          stripLabel,
+          customStripLabel,
+        }));
       } catch {
-        setConnectionError("The photo-strip color could not be shared with your friend.");
+        setConnectionError("The photo-strip settings could not be shared with your friend.");
       }
     }
-  }, [connectionStatus, roomRole, stripPaper]);
+  }, [connectionStatus, customStripLabel, photoFormat, roomRole, stripLabel, stripLayout, stripPaper]);
 
   useEffect(() => {
     if (!showStripEditor) return;
 
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setShowStripEditor(false);
+      if (event.key === "Escape") {
+        setShowStripEditor(false);
+        showToast("Photostrip editor closed.");
+      }
     }
 
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [showStripEditor]);
 
+  useEffect(() => {
+    if (!showWelcomeModeDialog) return;
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setShowWelcomeModeDialog(false);
+    }
+
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showWelcomeModeDialog]);
+
   useEffect(
     () => () => {
       photosRef.current.forEach((photo) => URL.revokeObjectURL(photo.url));
+      if (toastTimeoutRef.current !== undefined) window.clearTimeout(toastTimeoutRef.current);
     },
     [],
   );
 
   useEffect(() => {
     if (photos.length !== PHOTO_LIMIT) {
+      hasGeneratedStripRef.current = false;
       setStripPreviewUrl("");
       setStripError("");
       return;
@@ -756,27 +921,42 @@ export default function App() {
 
     let active = true;
     let previewUrl = "";
+    const shouldToastReady = !hasGeneratedStripRef.current;
     setStripPreviewUrl("");
     setStripError("");
-    void createPhotostrip(photos, stripPaper, theme.accent)
-      .then((blob) => {
-        if (!active) return;
-        previewUrl = URL.createObjectURL(blob);
-        setStripPreviewUrl(previewUrl);
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setStripError(
-            error instanceof Error ? error.message : "The photo strip could not be generated.",
-          );
-        }
-      });
+    const generationTimeout = window.setTimeout(() => {
+      void createPhotostrip(
+        photos,
+        stripPaper,
+        theme.accent,
+        stripLayout,
+        stripPhotoAspectRatio,
+        stripTitle,
+      )
+        .then((blob) => {
+          if (!active) return;
+          previewUrl = URL.createObjectURL(blob);
+          setStripPreviewUrl(previewUrl);
+          if (shouldToastReady) {
+            hasGeneratedStripRef.current = true;
+            showToast("Your photostrip is ready to customize.");
+          }
+        })
+        .catch((error: unknown) => {
+          if (active) {
+            const message = error instanceof Error ? error.message : "The photo strip could not be generated.";
+            setStripError(message);
+            showToast(message);
+          }
+        });
+    }, 140);
 
     return () => {
       active = false;
+      window.clearTimeout(generationTimeout);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
-  }, [photos, stripPaper, theme.accent]);
+  }, [photos, stripPhotoAspectRatio, stripLayout, stripPaper, stripTitle, theme.accent]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -914,10 +1094,12 @@ export default function App() {
   const savePhotoBlob = useCallback((blob: Blob) => {
     if (roomRole !== "host") {
       setCameraError("The booth host takes the shared photo-strip captures.");
+      showToast("Only the booth host can add photos.");
       return;
     }
     if (photosRef.current.length >= PHOTO_LIMIT) {
       setShowStripEditor(true);
+      showToast("All four photos are captured. Customize your photostrip.");
       return;
     }
 
@@ -926,6 +1108,7 @@ export default function App() {
     const nextPhotos = [...photosRef.current, { id: createMemberId(), url: photoUrl, takenAt: new Date().toLocaleTimeString() }];
     photosRef.current = nextPhotos;
     setPhotos(nextPhotos);
+    showToast(`Frame ${nextPhotos.length} of ${PHOTO_LIMIT} captured.`);
     const connection = peerConnectionRef.current;
     if (connection && roomRole === "host") {
       sendPhotoToFriend(connection, blob);
@@ -943,6 +1126,7 @@ export default function App() {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
       setCameraError("Choose an image or take a photo with your device camera.");
+      showToast("Choose an image file to add a frame.");
       return;
     }
     savePhotoBlob(file);
@@ -952,14 +1136,17 @@ export default function App() {
     const video = videoRef.current;
     if (roomRole !== "host") {
       setCameraError("The booth host takes the shared photo-strip captures.");
+      showToast("Only the booth host can add photos.");
       return;
     }
     if (photosRef.current.length >= PHOTO_LIMIT) {
       setShowStripEditor(true);
+      showToast("All four photos are captured. Customize your photostrip.");
       return;
     }
     if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
       setCameraError("Start the camera and wait for the preview before taking a photo.");
+      showToast("Wait for the camera preview before taking a photo.");
       return;
     }
 
@@ -968,44 +1155,49 @@ export default function App() {
     const partnerIsLive = Boolean(
       remoteStream && partnerVideo && partnerVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
     );
-    const squareSize = partnerIsLive && partnerVideo
-      ? Math.min(video.videoWidth, video.videoHeight, partnerVideo.videoWidth, partnerVideo.videoHeight)
-      : Math.min(video.videoWidth, video.videoHeight);
+    const sources = partnerIsLive && partnerVideo ? [video, partnerVideo] : [video];
+    const frameHeight = Math.floor(Math.min(
+      ...sources.map((source) => Math.min(source.videoHeight, source.videoWidth / selectedPhotoFormat.ratio)),
+    ));
+    const frameWidth = Math.round(frameHeight * selectedPhotoFormat.ratio);
     const photoGap = partnerIsLive ? 10 : 0;
-    canvas.width = squareSize * (partnerIsLive ? 2 : 1) + photoGap;
-    canvas.height = squareSize;
+    canvas.width = frameWidth * sources.length + photoGap;
+    canvas.height = frameHeight;
     const context = canvas.getContext("2d");
-    if (!context || canvas.width === 0 || canvas.height === 0) {
+    if (!context || frameWidth === 0 || frameHeight === 0) {
       setCameraError("The camera frame could not be captured. Please try again.");
+      showToast("The camera frame could not be captured.");
       return;
     }
 
     const drawMirroredVideo = (source: HTMLVideoElement, x: number) => {
-      const sourceSize = Math.min(source.videoWidth, source.videoHeight);
-      const sourceX = (source.videoWidth - sourceSize) / 2;
-      const sourceY = (source.videoHeight - sourceSize) / 2;
+      const sourceWidth = Math.min(source.videoWidth, source.videoHeight * selectedPhotoFormat.ratio);
+      const sourceHeight = sourceWidth / selectedPhotoFormat.ratio;
+      const sourceX = (source.videoWidth - sourceWidth) / 2;
+      const sourceY = (source.videoHeight - sourceHeight) / 2;
       context.save();
-      context.translate(x + squareSize, 0);
+      context.translate(x + frameWidth, 0);
       context.scale(-1, 1);
       context.drawImage(
         source,
         sourceX,
         sourceY,
-        sourceSize,
-        sourceSize,
+        sourceWidth,
+        sourceHeight,
         0,
         0,
-        squareSize,
-        squareSize,
+        frameWidth,
+        frameHeight,
       );
       context.restore();
     };
     drawMirroredVideo(video, 0);
-    if (partnerIsLive && partnerVideo) drawMirroredVideo(partnerVideo, squareSize + photoGap);
+    if (partnerIsLive && partnerVideo) drawMirroredVideo(partnerVideo, frameWidth + photoGap);
     canvas.toBlob(
       (blob) => {
         if (!blob) {
           setCameraError("The photo could not be saved. Please try again.");
+          showToast("The photo could not be saved. Please try again.");
           return;
         }
         savePhotoBlob(blob);
@@ -1013,7 +1205,7 @@ export default function App() {
       "image/jpeg",
       0.92,
     );
-  }, [remoteStream, roomRole, savePhotoBlob]);
+  }, [remoteStream, roomRole, savePhotoBlob, selectedPhotoFormat.ratio]);
 
   useEffect(() => {
     if (!stream || roomRole !== "host") return;
@@ -1040,14 +1232,16 @@ export default function App() {
     const nextPhotos = photosRef.current.filter((item) => item.id !== photo.id);
     photosRef.current = nextPhotos;
     setPhotos(nextPhotos);
+    showToast("Photo removed from the strip.");
   }
 
   function downloadPhotostrip() {
     if (!stripPreviewUrl) return;
     const link = document.createElement("a");
     link.href = stripPreviewUrl;
-    link.download = "ourstrip-photo-strip.jpg";
+    link.download = `ourstrip-${stripLayout}.jpg`;
     link.click();
+    showToast("Your photostrip download has started.");
   }
 
   function returnToWelcome() {
@@ -1089,7 +1283,7 @@ export default function App() {
             <span>ourstrip</span>
           </a>
           <div className="topbar-meta"><span className="live-dot" /><span>A LITTLE SPACE TO PLAY</span></div>
-          <span className="room-code">PHOTO BOOTH FOR TWO</span>
+          <span className="room-code">PHOTO BOOTH FOR ONE OR TWO</span>
         </header>
         <main className="landing">
           <section className="landing-copy">
@@ -1099,10 +1293,10 @@ export default function App() {
               Step in, find your light, and let the camera do its thing. We&apos;ll turn your four favorite
               moments into a photo strip worth keeping.
             </p>
-            <button className="start-camera-button landing-button" type="button" onClick={() => setHasStarted(true)}>
+            <button className="start-camera-button landing-button" type="button" onClick={() => setShowWelcomeModeDialog(true)}>
               Let&apos;s make a photo strip <span aria-hidden="true">↗</span>
             </button>
-            <p className="landing-note"><span className="landing-lock" aria-hidden="true">✳</span> Just you two · Your photos stay on this device</p>
+            <p className="landing-note"><span className="landing-lock" aria-hidden="true">✳</span> Choose solo or duo · Your photos stay private</p>
           </section>
           <div className="landing-art" aria-label="Preview of a four-picture photo strip">
             <div className="landing-orbit landing-orbit-one" />
@@ -1121,7 +1315,42 @@ export default function App() {
             <span className="landing-sticker sticker-three">04 <small>SNAPS</small></span>
           </div>
         </main>
+        {showWelcomeModeDialog && (
+          <div
+            className="welcome-mode-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setShowWelcomeModeDialog(false);
+            }}
+          >
+            <section className="welcome-mode-dialog" role="dialog" aria-modal="true" aria-labelledby="welcome-mode-title">
+              <button
+                className="editor-close welcome-mode-close"
+                type="button"
+                onClick={() => setShowWelcomeModeDialog(false)}
+                aria-label="Close booth mode selection"
+              >
+                ×
+              </button>
+              <p className="eyebrow">MAKE IT YOUR MOMENT</p>
+              <h2 id="welcome-mode-title">Who&apos;s in the booth?</h2>
+              <p>Pick a mode now. You can choose your colors and photostrip style next.</p>
+              <div className="welcome-mode-options">
+                <button type="button" onClick={() => startBooth("solo")}>
+                  <span className="mode-option-icon" aria-hidden="true">◉</span>
+                  <strong>Solo</strong>
+                  <small>One camera, four frames, just for you.</small>
+                </button>
+                <button type="button" onClick={() => startBooth("duo")}>
+                  <span className="mode-option-icon" aria-hidden="true">◎</span>
+                  <strong>Duo</strong>
+                  <small>Invite a friend and make it together.</small>
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
         <footer className="landing-footer"><span>OURSTRIP · MADE FOR THE GOOD STUFF</span><span>Pick a mood. Pose. Repeat.</span></footer>
+        {toastMessage && <div className="app-toast" role="status" aria-live="polite">{toastMessage}</div>}
       </div>
     );
   }
@@ -1276,7 +1505,7 @@ export default function App() {
               ) : (
                 <div className="solo-mode-note" role="status">
                   <strong>Solo photo booth</strong>
-                  <span>Turn on your camera and capture four square frames. No invite is needed.</span>
+                  <span>Turn on your camera and capture four frames in your chosen format. No invite is needed.</span>
                 </div>
               )}
             </section>
@@ -1345,7 +1574,7 @@ export default function App() {
                 <span className="camera-icon" aria-hidden="true">◎</span>
                 <span>
                   <strong>The photo room</strong>
-                  <small>{boothMode === "solo" ? "1:1 solo preview" : "1:1 camera previews"}</small>
+                  <small>{boothMode === "solo" ? `${selectedPhotoFormat.ratioLabel} solo preview` : `${selectedPhotoFormat.ratioLabel} camera previews`}</small>
                 </span>
               </div>
               <span className="photo-count">{photos.length}/{PHOTO_LIMIT} FRAMES</span>
@@ -1355,12 +1584,12 @@ export default function App() {
               {stream || remoteStream ? (
                 <div className={`camera-feed-grid ${stream && remoteStream ? "camera-feed-paired" : ""}`}>
                   {stream && (
-                    <div className="camera-feed-cell">
+                    <div className="camera-feed-cell" style={{ aspectRatio: selectedPhotoFormat.aspectRatio }}>
                       <video ref={videoRef} autoPlay muted playsInline aria-label="Your live camera preview" />
                     </div>
                   )}
                   {remoteStream && (
-                    <div className="camera-feed-cell">
+                    <div className="camera-feed-cell" style={{ aspectRatio: selectedPhotoFormat.aspectRatio }}>
                       <video ref={partnerVideoRef} autoPlay muted playsInline aria-label="Your friend's live camera preview" />
                     </div>
                   )}
@@ -1392,6 +1621,32 @@ export default function App() {
               </div>
               {stream && <span className="mirror-label">MIRROR ON</span>}
               {remoteStream && <span className="partner-camera-label">FRIEND IS HERE</span>}
+            </div>
+
+            <div className="photo-format-toolbar">
+              <div className="photo-format-heading">
+                <strong>Photo format</strong>
+                <small>{selectedPhotoFormat.ratioLabel} frame · fits your screen</small>
+              </div>
+              <div className="photo-format-options" role="group" aria-label="Choose photo format">
+                {photoFormats.map((format) => (
+                  <button
+                    className={`photo-format-option ${photoFormat === format.id ? "photo-format-selected" : ""}`}
+                    type="button"
+                    key={format.id}
+                    aria-pressed={photoFormat === format.id}
+                    disabled={photos.length > 0 || roomRole === "guest"}
+                    onClick={() => {
+                      setPhotoFormat(format.id);
+                      showToast(`${format.label} ${format.ratioLabel} format selected.`);
+                    }}
+                  >
+                    <span className={`photo-format-icon photo-format-icon-${format.id}`} aria-hidden="true" />
+                    <span>{format.label}</span>
+                    <small>{format.ratioLabel}</small>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {cameraError && <p className="feedback-message" role="alert">{cameraError}</p>}
@@ -1503,10 +1758,17 @@ export default function App() {
                   <p className="strip-paper-caption"><span style={{ backgroundColor: stripPaper }} /> Photostrip background</p>
                   {stripPreviewUrl ? (
                     <>
-                      <img className="generated-strip" src={stripPreviewUrl} alt="Your custom four-photo photobooth strip" />
-                      <p className="strip-size-label">2 x 6 ratio · 600 x 1800 px</p>
-                      <button className="edit-strip-button" type="button" onClick={() => setShowStripEditor(true)}>
-                        Edit strip background
+                      <img className="generated-strip" src={stripPreviewUrl} alt={`Your ${selectedStripLayout.label.toLowerCase()} four-photo photostrip`} />
+                      <p className="strip-size-label">{selectedStripLayout.label} · {stripDimensions.canvasWidth} × {stripDimensions.canvasHeight} px</p>
+                      <button
+                        className="edit-strip-button"
+                        type="button"
+                        onClick={() => {
+                          setShowStripEditor(true);
+                          showToast("Photostrip editor opened.");
+                        }}
+                      >
+                        Customize photostrip
                       </button>
                       <button className="download-strip-button" type="button" onClick={downloadPhotostrip}>
                         <span aria-hidden="true">↓</span> Download photo strip
@@ -1532,7 +1794,10 @@ export default function App() {
           <div
             className="strip-editor-backdrop"
             onMouseDown={(event) => {
-              if (event.target === event.currentTarget) setShowStripEditor(false);
+              if (event.target === event.currentTarget) {
+                setShowStripEditor(false);
+                showToast("Photostrip editor closed.");
+              }
             }}
           >
             <section className="strip-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="strip-editor-title">
@@ -1541,7 +1806,15 @@ export default function App() {
                   <p className="eyebrow">FOUR FRAMES, ONE MEMORY</p>
                   <h2 id="strip-editor-title">Make it yours.</h2>
                 </div>
-                <button className="editor-close" type="button" onClick={() => setShowStripEditor(false)} aria-label="Close strip editor">
+                <button
+                  className="editor-close"
+                  type="button"
+                  onClick={() => {
+                    setShowStripEditor(false);
+                    showToast("Photostrip editor closed.");
+                  }}
+                  aria-label="Close strip editor"
+                >
                   ×
                 </button>
               </header>
@@ -1549,7 +1822,9 @@ export default function App() {
                 <div className="editor-controls">
                   <p className="editor-description">
                     {roomRole === "host"
-                      ? "Choose the paper color for your photo strip. Your friend sees the changes too."
+                      ? boothMode === "duo"
+                        ? "Choose the layout, label, and paper color. Your friend sees the changes too."
+                        : "Choose a layout, label, and paper color for your photostrip."
                       : "The host is editing your shared photo strip. Changes appear here live."}
                   </p>
                   {roomRole === "host" && (
@@ -1564,7 +1839,10 @@ export default function App() {
                             style={{ "--paper-color": preset.paper } as CSSProperties}
                             aria-label={`${preset.name} photostrip paper`}
                             aria-pressed={stripPaper === preset.paper}
-                            onClick={() => setStripPaper(preset.paper)}
+                            onClick={() => {
+                              setStripPaper(preset.paper);
+                              showToast(`${preset.name} photostrip paper selected.`);
+                            }}
                           >
                             <span />
                             {preset.name}
@@ -1577,9 +1855,72 @@ export default function App() {
                           type="color"
                           aria-label="Choose custom photostrip background"
                           value={stripPaper}
-                          onChange={(event) => setStripPaper(event.target.value)}
+                          onChange={(event) => {
+                            setStripPaper(event.target.value);
+                            showToast("Custom photostrip paper color updated.");
+                          }}
                         />
                       </label>
+
+                      <p className="editor-label">Choose a layout</p>
+                      <div className="strip-layout-options" role="group" aria-label="Choose photostrip layout">
+                        {stripLayouts.map((layout) => (
+                          <button
+                            className={`strip-layout-option ${stripLayout === layout.id ? "strip-layout-selected" : ""}`}
+                            type="button"
+                            key={layout.id}
+                            aria-pressed={stripLayout === layout.id}
+                            onClick={() => {
+                              setStripLayout(layout.id);
+                              showToast(`${layout.label} layout selected.`);
+                            }}
+                          >
+                            <span className={`strip-layout-preview strip-layout-preview-${layout.id}`} aria-hidden="true">
+                              {Array.from({ length: PHOTO_LIMIT }, (_, index) => <i key={index} />)}
+                            </span>
+                            <strong>{layout.label}</strong>
+                            <small>{layout.description}</small>
+                          </button>
+                        ))}
+                      </div>
+
+                      <label className="strip-label-control">
+                        <span>Photostrip label</span>
+                        <select
+                          aria-label="Choose built-in photostrip label"
+                          value={stripLabel}
+                          onChange={(event) => {
+                            const preset = stripLabels.find((item) => item.id === event.target.value);
+                            if (!preset) {
+                              showToast("Choose a valid photostrip label.");
+                              return;
+                            }
+                            setStripLabel(preset.id);
+                            showToast(
+                              preset.id === "custom"
+                                ? "Add a custom title for your strip."
+                                : `${preset.label} selected.`,
+                            );
+                          }}
+                        >
+                          {stripLabels.map((preset) => (
+                            <option value={preset.id} key={preset.id}>{preset.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      {stripLabel === "custom" && (
+                        <label className="strip-custom-label">
+                          <span>Your custom title</span>
+                          <input
+                            type="text"
+                            value={customStripLabel}
+                            maxLength={40}
+                            placeholder="A little moment to remember"
+                            onChange={(event) => setCustomStripLabel(event.target.value)}
+                            onBlur={() => showToast(customStripLabel.trim() ? "Custom photostrip label updated." : "Custom label cleared.")}
+                          />
+                        </label>
+                      )}
                     </>
                   )}
                   {connectionStatus === "paired" && (
@@ -1593,24 +1934,35 @@ export default function App() {
                   >
                     <span aria-hidden="true">↓</span> Download photo strip
                   </button>
-                  <button className="editor-done" type="button" onClick={() => setShowStripEditor(false)}>
+                  <button
+                    className="editor-done"
+                    type="button"
+                    onClick={() => {
+                      setShowStripEditor(false);
+                      showToast("Photostrip design saved.");
+                    }}
+                  >
                     Done editing
                   </button>
                   {stripError && <p className="strip-generating" role="alert">{stripError}</p>}
                 </div>
                 <div className="editor-preview">
-                  <p className="strip-paper-caption"><span style={{ backgroundColor: stripPaper }} /> 2 x 6 photo strip</p>
+                  <p className="strip-paper-caption">
+                    <span style={{ backgroundColor: stripPaper }} />
+                    {selectedStripLayout.label} · {selectedPhotoFormat.ratioLabel}
+                  </p>
                   {stripPreviewUrl ? (
                     <img className="generated-strip" src={stripPreviewUrl} alt="Live preview of your four-photo strip" />
                   ) : (
                     <p className="strip-generating">Putting your little strip together…</p>
                   )}
-                  <span className="editor-resolution">600 x 1800 PX · READY TO KEEP</span>
+                  <span className="editor-resolution">{stripDimensions.canvasWidth} × {stripDimensions.canvasHeight} PX · READY TO KEEP</span>
                 </div>
               </div>
             </section>
           </div>
         )}
+        {toastMessage && <div className="app-toast" role="status" aria-live="polite">{toastMessage}</div>}
     </div>
   );
 }
