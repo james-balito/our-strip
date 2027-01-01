@@ -515,13 +515,13 @@ export default function App() {
     roleRef.current = null;
     setRoomRole(null);
     setRemoteStream(null);
-    setRoomCode(normalizedCode);
+    setRoomCode("");
     setMemberId("");
     setMembers([]);
     setConnectionError("");
     setConnectionStatus("connecting");
     setHasStarted(true);
-    window.history.replaceState(null, "", `${window.location.pathname}?room=${normalizedCode}`);
+    window.history.replaceState(null, "", window.location.pathname);
     photosRef.current.forEach((photo) => URL.revokeObjectURL(photo.url));
     photosRef.current = [];
     setPhotos([]);
@@ -589,6 +589,7 @@ export default function App() {
         iceServersRef.current = message.iceServers;
         setRoomRole(message.role);
         setRoomCode(message.roomId);
+        window.history.replaceState(null, "", `${window.location.pathname}?room=${message.roomId}`);
         setMembers(message.members);
         setConnectionError("");
         setConnectionStatus(message.partner ? "connecting" : "waiting");
