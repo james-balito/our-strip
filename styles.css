@@ -94,7 +94,7 @@ button:disabled {
   right: 18px;
 }
 
-.welcome-mode-dialog > .eyebrow {
+.welcome-mode-dialog>.eyebrow {
   margin: 0 42px 9px 0;
 }
 
@@ -104,7 +104,7 @@ button:disabled {
   letter-spacing: -0.9px;
 }
 
-.welcome-mode-dialog > p:not(.eyebrow) {
+.welcome-mode-dialog>p:not(.eyebrow) {
   margin: 9px 0 22px;
   color: var(--muted);
   font-size: 11px;
@@ -174,8 +174,15 @@ button:disabled {
 }
 
 @keyframes toast-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .landing {
@@ -196,15 +203,7 @@ button:disabled {
 }
 
 .landing-copy .eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 9px;
   margin-bottom: 19px;
-}
-
-.landing-sparkle {
-  color: var(--accent);
-  font-size: 17px;
 }
 
 .landing h1 {
@@ -234,15 +233,8 @@ button:disabled {
 
 .landing-note {
   margin: 18px 0 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
   color: var(--subtle);
   font-size: 10px;
-}
-
-.landing-lock {
-  color: var(--accent);
 }
 
 .landing-art {
@@ -375,17 +367,6 @@ button:disabled {
   transform: rotate(-9deg);
 }
 
-.sticker-two {
-  top: 168px;
-  right: 6%;
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
-  color: var(--accent);
-  font-size: 21px;
-  animation-delay: -1.5s;
-}
-
 .sticker-three {
   right: 0;
   bottom: 100px;
@@ -417,23 +398,51 @@ button:disabled {
 }
 
 @keyframes landing-rise {
-  from { opacity: 0; transform: translateY(18px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes strip-float {
-  0%, 100% { translate: 0 0; rotate: 5deg; }
-  50% { translate: 0 -12px; rotate: 2deg; }
+
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: 5deg;
+  }
+
+  50% {
+    translate: 0 -12px;
+    rotate: 2deg;
+  }
 }
 
 @keyframes sticker-float {
-  0%, 100% { translate: 0 0; }
-  50% { translate: 0 -8px; }
+
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  50% {
+    translate: 0 -8px;
+  }
 }
 
 @keyframes orbit-turn {
-  from { rotate: 0deg; }
-  to { rotate: 360deg; }
+  from {
+    rotate: 0deg;
+  }
+
+  to {
+    rotate: 360deg;
+  }
 }
 
 .topbar {
@@ -580,22 +589,10 @@ h1 span {
 .session-pill {
   display: flex;
   align-items: center;
-  gap: 12px;
   padding: 13px 16px 13px 13px;
   border: 1px solid var(--line);
   border-radius: 15px;
   background: var(--surface);
-}
-
-.session-icon {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--accent), transparent 83%);
-  color: var(--accent);
-  font-size: 17px;
 }
 
 .session-pill strong,
@@ -821,7 +818,7 @@ h1 span {
 }
 
 .join-form label,
-.custom-colors label > span {
+.custom-colors label>span {
   display: block;
   margin-bottom: 8px;
   color: var(--muted);
@@ -961,7 +958,9 @@ h1 span {
 }
 
 @keyframes status-pulse {
-  to { opacity: 0.4; }
+  to {
+    opacity: 0.4;
+  }
 }
 
 .member-error {
@@ -973,11 +972,6 @@ h1 span {
 
 .theme-section {
   padding-top: 20px;
-}
-
-.theme-sparkle {
-  color: var(--accent);
-  font-size: 20px;
 }
 
 .theme-list {
@@ -1047,7 +1041,7 @@ h1 span {
   gap: 6px;
 }
 
-.custom-colors label > span {
+.custom-colors label>span {
   margin: 0;
   font-size: 9px;
 }
@@ -1291,8 +1285,13 @@ h1 span {
 }
 
 @keyframes flash {
-  from { opacity: 0.82; }
-  to { opacity: 0; }
+  from {
+    opacity: 0.82;
+  }
+
+  to {
+    opacity: 0;
+  }
 }
 
 .camera-placeholder {
@@ -1304,13 +1303,13 @@ h1 span {
   color: var(--muted);
 }
 
-.camera-placeholder > p {
+.camera-placeholder>p {
   margin: 21px 0 6px;
   font: 500 8px var(--mono);
   letter-spacing: 0.14em;
 }
 
-.camera-placeholder > small {
+.camera-placeholder>small {
   color: var(--subtle);
   font-size: 10px;
 }
@@ -1382,10 +1381,29 @@ h1 span {
   border-style: solid;
 }
 
-.corner-tl { top: 13px; left: 13px; border-width: 1px 0 0 1px; }
-.corner-tr { top: 13px; right: 13px; border-width: 1px 1px 0 0; }
-.corner-bl { bottom: 13px; left: 13px; border-width: 0 0 1px 1px; }
-.corner-br { right: 13px; bottom: 13px; border-width: 0 1px 1px 0; }
+.corner-tl {
+  top: 13px;
+  left: 13px;
+  border-width: 1px 0 0 1px;
+}
+
+.corner-tr {
+  top: 13px;
+  right: 13px;
+  border-width: 1px 1px 0 0;
+}
+
+.corner-bl {
+  bottom: 13px;
+  left: 13px;
+  border-width: 0 0 1px 1px;
+}
+
+.corner-br {
+  right: 13px;
+  bottom: 13px;
+  border-width: 0 1px 1px 0;
+}
 
 .stage-label,
 .mirror-label {
@@ -1518,6 +1536,23 @@ h1 span {
   background: var(--accent);
 }
 
+.lets-start-button {
+  min-height: 43px;
+  padding: 0 17px;
+  justify-self: left;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--page);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  transition: filter 140ms ease, transform 140ms ease;
+}
+
 .start-camera-button {
   min-height: 43px;
   padding: 0 17px;
@@ -1605,7 +1640,7 @@ h1 span {
 }
 
 .photo-section-heading p,
-.photo-section-heading > span {
+.photo-section-heading>span {
   margin: 0;
   color: var(--muted);
   font-size: 9px;
@@ -1898,7 +1933,7 @@ h1 span {
   outline-offset: 1px;
 }
 
-.paper-swatch > span {
+.paper-swatch>span {
   width: 28px;
   height: 28px;
   flex: 0 0 auto;
@@ -2112,13 +2147,25 @@ h1 span {
 }
 
 @keyframes editor-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes editor-rise-in {
-  from { opacity: 0; transform: translateY(10px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .page-footer {
@@ -2324,6 +2371,10 @@ h1 span {
 }
 
 @media (max-width: 430px) {
+  .lets-start-button {
+    justify-self: center;
+  }
+
   .landing-orbit-one {
     width: 280px;
     height: 280px;
@@ -2336,10 +2387,6 @@ h1 span {
 
   .sticker-one {
     left: 0;
-  }
-
-  .sticker-two {
-    right: 0;
   }
 
   .sticker-three {
@@ -2386,6 +2433,7 @@ h1 span {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {

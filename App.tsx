@@ -1362,16 +1362,16 @@ export default function App() {
         </header>
         <main className="landing">
           <section className="landing-copy">
-            <p className="eyebrow"><span className="landing-sparkle">✳</span> YOUR MOMENT STARTS HERE</p>
+            <p className="eyebrow">YOUR MOMENT STARTS HERE</p>
             <h1>Four frames.<br />One <span>good memory.</span></h1>
             <p className="landing-description">
               Step in, find your light, and let the camera do its thing. We&apos;ll turn your four favorite
               moments into a photo strip worth keeping.
             </p>
-            <button className="start-camera-button landing-button" type="button" onClick={() => setShowWelcomeModeDialog(true)}>
+            <button className="lets-start-button landing-button" type="button" onClick={() => setShowWelcomeModeDialog(true)}>
               Let&apos;s make a photo strip <span aria-hidden="true">↗</span>
             </button>
-            <p className="landing-note"><span className="landing-lock" aria-hidden="true">✳</span> Choose solo or duo · Your photos stay private</p>
+            <p className="landing-note">Choose solo or duo · Your photos stay private</p>
           </section>
           <div className="landing-art" aria-label="Preview of a four-picture photo strip">
             <div className="landing-orbit landing-orbit-one" />
@@ -1386,7 +1386,6 @@ export default function App() {
               <span className="sample-strip-footer">FOUR FRAMES, ONE MEMORY</span>
             </div>
             <span className="landing-sticker sticker-one">say cheese!</span>
-            <span className="landing-sticker sticker-two">✳</span>
             <span className="landing-sticker sticker-three">04 <small>SNAPS</small></span>
           </div>
         </main>
@@ -1471,7 +1470,6 @@ export default function App() {
             <p className="welcome-copy">Good light, good company, and room for one more take.</p>
           </div>
           <div className="session-pill">
-            <span className="session-icon" aria-hidden="true">✳</span>
             <span>
               <strong>{boothMode === "solo" ? "Solo booth" : "Just for you two"}</strong>
               <small>{boothMode === "solo" ? "Your own four-frame photo strip" : "Up to 2 people in this booth"}</small>
@@ -1591,7 +1589,6 @@ export default function App() {
                   <p className="eyebrow">SET THE MOOD</p>
                   <h2>Booth theme</h2>
                 </div>
-                <span className="theme-sparkle" aria-hidden="true">✧</span>
               </div>
 
               <div className="theme-list">
